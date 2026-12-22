@@ -1,0 +1,247 @@
+import { getAppTokenSafe } from '#/lib/dootask'
+import type {
+  ApprovalItem,
+  AuthUser,
+  DooTaskProjectLite,
+  DooTaskTaskLite,
+  MemberWorkload,
+  ProjectReportItem,
+  ReminderConfig,
+  RunningTimer,
+  TimeEntry,
+  TimesheetRecord,
+  WeeklyTimesheetResponse,
+} from '#/lib/types'
+
+const BASE = '/apps/timesheet/api'
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+async function request<T>(
+  path: string,
+  init?: RequestInit & { json?: unknown },
+): Promise<T> {
+  const token = await getAppTokenSafe()
+  const headers = new Headers(init?.headers)
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  let body = init?.body
+  if (init?.json !== undefined) {
+    headers.set('Content-Type', 'application/json')
+    body = JSON.stringify(init.json)
+  }
+
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers,
+    body,
+  })
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (!res.ok) {
+    throw new ApiError(
+      typeof data.error === 'string' ? data.error : `请求失败 (${res.status})`,
+      res.status,
+      typeof data.code === 'string' ? data.code : undefined,
+    )
+  }
+  return data as T
+}
+
+export interface MeResponse {
+  user: AuthUser
+  version: string
+  weeklyCapacity: number
+  pendingApprovalsCount: number
+  botReady: boolean
+}
+
+export const api = {
+  getMe: () => request<MeResponse>('/me'),
+  listProjects: () =>
+    request<{ items: Array<DooTaskProjectLite> }>('/projects'),
+  listProjectTasks: (projectId: number) =>
+    request<{ items: Array<DooTaskTaskLite> }>(`/projects/${projectId}/tasks`),
+
+  // Timer
+  getTimer: () => request<{ timer: RunningTimer | null }>('/timer'),
+  startTimer: (payload: {
+    projectId: number
+    projectName: string
+    taskId: number
+    taskName: string
+    note?: string
+    billable?: boolean
+  }) => request<{ timer: RunningTimer }>('/timer/start', { method: 'POST', json: payload }),
+  stopTimer: (payload?: { note?: string; billable?: boolean }) =>
+    request<{ timer: RunningTimer; addedHours: number; entry: TimeEntry }>(
+      '/timer/stop',
+      { method: 'POST', json: payload ?? {} },
+    ),
+  cancelTimer: () =>
+    request<{ cancelled: boolean }>('/timer/cancel', { method: 'POST' }),
+
+  // Weekly timesheet
+  getTimesheet: (week?: string) =>
+    request<WeeklyTimesheetResponse>(
+      week ? `/timesheet?week=${encodeURIComponent(week)}` : '/timesheet',
+    ),
+  upsertEntry: (payload: {
+    weekStart?: string
+    projectId: number
+    projectName: string
+    taskId: number
+    taskName: string
+    workDate: string
+    hours: number
+    billable?: boolean
+    note?: string
+    keepZeroRow?: boolean
+  }) =>
+    request<{ entry: TimeEntry | null; timesheet: WeeklyTimesheetResponse }>(
+      '/timesheet/entries',
+      { method: 'PUT', json: payload },
+    ),
+  deleteRow: (payload: {
+    weekStart: string
+    projectId: number
+    projectName: string
+    taskId: number
+    taskName: string
+  }) =>
+    request<{ deleted: number; timesheet: WeeklyTimesheetResponse }>(
+      '/timesheet/rows',
+      { method: 'DELETE', json: payload },
+    ),
+  copyPreviousWeek: (weekStart: string) =>
+    request<{ copiedCount: number; timesheet: WeeklyTimesheetResponse }>(
+      '/timesheet/copy-previous',
+      { method: 'POST', json: { weekStart } },
+    ),
+  submitTimesheet: (weekStart: string) =>
+    request<{ timesheet: WeeklyTimesheetResponse }>('/timesheet/submit', {
+      method: 'POST',
+      json: { weekStart },
+    }),
+  withdrawTimesheet: (weekStart: string) =>
+    request<{ timesheet: WeeklyTimesheetResponse }>('/timesheet/withdraw', {
+      method: 'POST',
+      json: { weekStart },
+    }),
+
+  // Approvals
+  listApprovals: (params?: { status?: string; week?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.status && params.status !== 'all') qs.set('status', params.status)
+    if (params?.week) qs.set('week', params.week)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return request<{ items: Array<ApprovalItem>; pendingCount: number }>(
+      `/approvals${suffix}`,
+    )
+  },
+  approveTimesheet: (id: string) =>
+    request<{ timesheet: TimesheetRecord; pendingCount: number }>(
+      `/approvals/${encodeURIComponent(id)}/approve`,
+      { method: 'POST' },
+    ),
+  rejectTimesheet: (id: string, reason: string) =>
+    request<{ timesheet: TimesheetRecord; pendingCount: number }>(
+      `/approvals/${encodeURIComponent(id)}/reject`,
+      { method: 'POST', json: { reason } },
+    ),
+  unlockTimesheet: (id: string) =>
+    request<{ timesheet: TimesheetRecord; pendingCount: number }>(
+      `/approvals/${encodeURIComponent(id)}/unlock`,
+      { method: 'POST' },
+    ),
+  batchApprovals: (payload: {
+    ids: Array<string>
+    action: 'approve' | 'reject'
+    reason?: string
+  }) =>
+    request<{
+      succeeded: number
+      failed: number
+      pendingCount: number
+    }>('/approvals/batch', { method: 'POST', json: payload }),
+
+  // Reports
+  getWorkloadReport: (week?: string) =>
+    request<{
+      weekStart: string
+      weekEnd: string
+      capacity: number
+      scope: 'team' | 'self'
+      members: Array<MemberWorkload>
+      summary: {
+        memberCount: number
+        totalHours: number
+        avgUtilizationPct: number
+        overloadedCount: number
+        saturatedCount: number
+        lowCount: number
+      }
+    }>(
+      week
+        ? `/reports/workload?week=${encodeURIComponent(week)}`
+        : '/reports/workload',
+    ),
+  getProjectsReport: (params: {
+    range: 'week' | 'month' | '30d' | 'custom'
+    start?: string
+    end?: string
+  }) => {
+    const qs = new URLSearchParams({ range: params.range })
+    if (params.start) qs.set('start', params.start)
+    if (params.end) qs.set('end', params.end)
+    return request<{
+      startDate: string
+      endDate: string
+      scope: 'team' | 'self'
+      totalHours: number
+      totalManDays: number
+      billableHours: number
+      billablePct: number
+      projects: Array<ProjectReportItem>
+    }>(`/reports/projects?${qs.toString()}`)
+  },
+
+  // CSV short download
+  signDownload: (payload: {
+    type: 'workload' | 'projects' | 'timesheet'
+    week?: string
+    range?: string
+    start?: string
+    end?: string
+  }) =>
+    request<{ downloadUrl: string; filename: string; expiresIn: number }>(
+      '/downloads/sign',
+      { method: 'POST', json: payload },
+    ),
+
+  // Reminder settings
+  getReminderSettings: () =>
+    request<{ config: ReminderConfig; botReady: boolean }>('/settings/reminder'),
+  saveReminderSettings: (payload: {
+    enabled: boolean
+    dayOfWeek: number
+    time: string
+    minHours: number
+  }) =>
+    request<{ config: ReminderConfig; botReady: boolean }>(
+      '/settings/reminder',
+      { method: 'PUT', json: payload },
+    ),
+  sendTestReminder: () =>
+    request<{ sent: boolean; botReady: boolean }>('/settings/reminder/test', {
+      method: 'POST',
+    }),
+}

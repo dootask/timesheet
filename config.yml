@@ -1,0 +1,22 @@
+name:
+  en: Timesheet & Workload
+  zh: 工时与资源负荷
+description:
+  en: Track working hours with a live timer and weekly timesheet grid, manage weekly approvals, monitor team workload capacity, and analyze cross-project man-days.
+  zh: 面向团队的工时填报与资源负荷管理插件，支持一键实时计时、自然周工时网格、周报审批流、成员负荷看板、跨项目人天统计及机器人定时漏填提醒。
+author: kuaifan
+website: https://www.dootask.com/
+tags:
+  - 工时
+  - 资源负荷
+  - 周报审批
+  - timesheet
+  - workload
+categories:
+  - project
+  - productivity
+openapi:
+  file: ./openapi.yaml
+  service: timesheet
+  port: 3000
+knowledge_base: ./ai-kb
