@@ -692,4 +692,44 @@ describe('timesheet core logic', () => {
     expect(imported.timesheet.rows.length).toBe(2)
     expect(imported.timesheet.totalHours).toBe(4) // 2h existing + 2h imported
   })
+
+  it('allows batch importing up to 100 tasks (e.g. 60 suggested tasks) and rejects >100', async () => {
+    const weekStart = '2026-12-21'
+    const batch60 = Array.from({ length: 60 }, (_, idx) => ({
+      projectId: 1001,
+      projectName: '项目A',
+      taskId: 8000 + idx,
+      taskTitle: `批量导入任务 #${idx + 1}`,
+      billable: true,
+      defaultHours: 0,
+    }))
+
+    const ok60 = await handleImportTasks(
+      authRequest('http://localhost/apps/timesheet/api/timesheet/import-tasks', {
+        method: 'POST',
+        token: 'tok-member',
+        body: { weekStart, items: batch60 },
+      }),
+    )
+    expect(ok60.status).toBe(200)
+    const data60 = (await ok60.json()) as { importedCount: number }
+    expect(data60.importedCount).toBe(60)
+
+    const batch101 = Array.from({ length: 101 }, (_, idx) => ({
+      projectId: 1001,
+      projectName: '项目A',
+      taskId: 9000 + idx,
+      taskTitle: `超限任务 #${idx + 1}`,
+      billable: true,
+      defaultHours: 0,
+    }))
+    const fail101 = await handleImportTasks(
+      authRequest('http://localhost/apps/timesheet/api/timesheet/import-tasks', {
+        method: 'POST',
+        token: 'tok-member',
+        body: { weekStart, items: batch101 },
+      }),
+    )
+    expect(fail101.status).toBe(400)
+  })
 })

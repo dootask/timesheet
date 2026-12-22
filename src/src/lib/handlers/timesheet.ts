@@ -782,7 +782,7 @@ const importTasksSchema = z.object({
       }),
     )
     .min(1, '请至少选择一个待导入任务')
-    .max(50),
+    .max(100, '单次最多导入 100 条任务'),
 })
 
 export async function handleImportTasks(request: Request): Promise<Response> {

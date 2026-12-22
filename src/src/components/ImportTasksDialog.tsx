@@ -7,6 +7,7 @@ import { useLocale } from '#/lib/i18n'
 import type { SuggestedTask, SuggestedTaskReason } from '#/lib/types'
 
 const ALL_PROJECTS = '__all_projects__'
+const MAX_IMPORT_BATCH = 100
 
 export function ImportTasksDialog({
   open,
@@ -101,11 +102,16 @@ export function ImportTasksDialog({
     unimportedVisible.every((it) => selectedIds.includes(it.taskId))
 
   function toggleTask(taskId: number) {
-    setSelectedIds((prev) =>
-      prev.includes(taskId)
-        ? prev.filter((id) => id !== taskId)
-        : [...prev, taskId],
-    )
+    setSelectedIds((prev) => {
+      if (prev.includes(taskId)) {
+        return prev.filter((id) => id !== taskId)
+      }
+      if (prev.length >= MAX_IMPORT_BATCH) {
+        void showToast('warning', `单次最多选择 ${MAX_IMPORT_BATCH} 条任务`)
+        return prev
+      }
+      return [...prev, taskId]
+    })
   }
 
   function toggleSelectAllUnimported() {
@@ -114,7 +120,10 @@ export function ImportTasksDialog({
       setSelectedIds((prev) => prev.filter((id) => !visibleIds.has(id)))
     } else {
       const merged = new Set(selectedIds)
-      for (const it of unimportedVisible) merged.add(it.taskId)
+      for (const it of unimportedVisible) {
+        if (merged.size >= MAX_IMPORT_BATCH) break
+        merged.add(it.taskId)
+      }
       setSelectedIds(Array.from(merged))
     }
   }
