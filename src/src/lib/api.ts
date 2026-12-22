@@ -5,9 +5,11 @@ import type {
   DooTaskProjectLite,
   DooTaskTaskLite,
   MemberWorkload,
+  ProjectBudgetOverview,
   ProjectReportItem,
   ReminderConfig,
   RunningTimer,
+  SuggestedTask,
   TimeEntry,
   TimesheetRecord,
   WeeklyTimesheetResponse,
@@ -136,6 +138,56 @@ export const api = {
       method: 'POST',
       json: { weekStart },
     }),
+  getSuggestedTasks: (week: string) =>
+    request<{
+      weekStart: string
+      items: Array<SuggestedTask>
+      standalone: boolean
+      message?: string
+    }>(`/timesheet/suggested-tasks?week=${encodeURIComponent(week)}`),
+  importTasks: (payload: {
+    weekStart: string
+    items: Array<{
+      projectId: number
+      projectName: string
+      taskId: number
+      taskTitle: string
+      billable?: boolean
+      defaultDay?: string
+      defaultHours?: number
+    }>
+  }) =>
+    request<{
+      importedCount: number
+      skippedCount: number
+      timesheet: WeeklyTimesheetResponse
+    }>('/timesheet/import-tasks', { method: 'POST', json: payload }),
+
+  // Budgets
+  listBudgets: () =>
+    request<{ items: Array<ProjectBudgetOverview>; canManage: boolean }>(
+      '/budgets',
+    ),
+  saveBudget: (
+    projectId: string | number,
+    payload: {
+      projectName: string
+      budgetHours: number
+      costRate?: number
+      billableRate?: number
+      alertThresholdPct?: number
+      ownerUserId?: number | null
+    },
+  ) =>
+    request<{ budget: ProjectBudgetOverview }>(
+      `/budgets/${encodeURIComponent(String(projectId))}`,
+      { method: 'PUT', json: payload },
+    ),
+  deleteBudget: (projectId: string | number) =>
+    request<{ deleted: boolean }>(
+      `/budgets/${encodeURIComponent(String(projectId))}`,
+      { method: 'DELETE' },
+    ),
 
   // Approvals
   listApprovals: (params?: { status?: string; week?: string }) => {
@@ -210,6 +262,13 @@ export const api = {
       totalManDays: number
       billableHours: number
       billablePct: number
+      budgetSummary: {
+        budgetedProjectCount: number
+        alertProjectCount: number
+        totalEstimatedCost: number
+        totalEstimatedRevenue: number
+        hasRates: boolean
+      }
       projects: Array<ProjectReportItem>
     }>(`/reports/projects?${qs.toString()}`)
   },

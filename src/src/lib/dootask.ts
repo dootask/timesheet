@@ -244,6 +244,30 @@ export async function openUserCardSafe(userid: number): Promise<void> {
   }
 }
 
+export async function pickDooTaskSingleUser(
+  selectedUserId?: number | null,
+): Promise<{ userid: number; nickname: string } | null> {
+  const tools = await getHostedTools()
+  if (!tools) return null
+  try {
+    const res = await tools.selectUsers({
+      selected: selectedUserId && selectedUserId > 0 ? [selectedUserId] : [],
+      max: 1,
+    })
+    const ids = (res.users ?? []).map((id) => Number(id)).filter((n) => n > 0)
+    if (ids.length === 0) return null
+    const uid = ids[0]
+    const profiles = await tools.fetchUsers([uid]).catch(() => [])
+    const profile = profiles.find((u) => Number(u.userid) === uid)
+    return {
+      userid: uid,
+      nickname: profile?.nickname || `用户#${uid}`,
+    }
+  } catch {
+    return null
+  }
+}
+
 export async function downloadDooTaskFile(
   url: string,
   filename?: string,

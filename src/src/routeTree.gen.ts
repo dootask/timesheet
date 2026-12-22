@@ -11,12 +11,14 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiApprovalsRouteImport } from './routes/api/approvals'
+import { Route as ApiBudgetsRouteImport } from './routes/api/budgets'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiTimerRouteImport } from './routes/api/timer'
 import { Route as ApiTimesheetRouteImport } from './routes/api/timesheet'
 import { Route as ApiApprovalsBatchRouteImport } from './routes/api/approvals.batch'
+import { Route as ApiBudgetsProjectIdRouteImport } from './routes/api/budgets.$projectId'
 import { Route as ApiDownloadsTokenRouteImport } from './routes/api/downloads.$token'
 import { Route as ApiDownloadsSignRouteImport } from './routes/api/downloads.sign'
 import { Route as ApiReportsProjectsRouteImport } from './routes/api/reports.projects'
@@ -27,8 +29,10 @@ import { Route as ApiTimerStartRouteImport } from './routes/api/timer.start'
 import { Route as ApiTimerStopRouteImport } from './routes/api/timer.stop'
 import { Route as ApiTimesheetCopyPreviousRouteImport } from './routes/api/timesheet.copy-previous'
 import { Route as ApiTimesheetEntriesRouteImport } from './routes/api/timesheet.entries'
+import { Route as ApiTimesheetImportTasksRouteImport } from './routes/api/timesheet.import-tasks'
 import { Route as ApiTimesheetRowsRouteImport } from './routes/api/timesheet.rows'
 import { Route as ApiTimesheetSubmitRouteImport } from './routes/api/timesheet.submit'
+import { Route as ApiTimesheetSuggestedTasksRouteImport } from './routes/api/timesheet.suggested-tasks'
 import { Route as ApiTimesheetWithdrawRouteImport } from './routes/api/timesheet.withdraw'
 import { Route as ApiApprovalsIdApproveRouteImport } from './routes/api/approvals.$id.approve'
 import { Route as ApiApprovalsIdRejectRouteImport } from './routes/api/approvals.$id.reject'
@@ -44,6 +48,11 @@ const IndexRoute = IndexRouteImport.update({
 const ApiApprovalsRoute = ApiApprovalsRouteImport.update({
   id: '/api/approvals',
   path: '/api/approvals',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBudgetsRoute = ApiBudgetsRouteImport.update({
+  id: '/api/budgets',
+  path: '/api/budgets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
@@ -75,6 +84,11 @@ const ApiApprovalsBatchRoute = ApiApprovalsBatchRouteImport.update({
   id: '/batch',
   path: '/batch',
   getParentRoute: () => ApiApprovalsRoute,
+} as any)
+const ApiBudgetsProjectIdRoute = ApiBudgetsProjectIdRouteImport.update({
+  id: '/$projectId',
+  path: '/$projectId',
+  getParentRoute: () => ApiBudgetsRoute,
 } as any)
 const ApiDownloadsTokenRoute = ApiDownloadsTokenRouteImport.update({
   id: '/api/downloads/$token',
@@ -127,6 +141,11 @@ const ApiTimesheetEntriesRoute = ApiTimesheetEntriesRouteImport.update({
   path: '/entries',
   getParentRoute: () => ApiTimesheetRoute,
 } as any)
+const ApiTimesheetImportTasksRoute = ApiTimesheetImportTasksRouteImport.update({
+  id: '/import-tasks',
+  path: '/import-tasks',
+  getParentRoute: () => ApiTimesheetRoute,
+} as any)
 const ApiTimesheetRowsRoute = ApiTimesheetRowsRouteImport.update({
   id: '/rows',
   path: '/rows',
@@ -137,6 +156,12 @@ const ApiTimesheetSubmitRoute = ApiTimesheetSubmitRouteImport.update({
   path: '/submit',
   getParentRoute: () => ApiTimesheetRoute,
 } as any)
+const ApiTimesheetSuggestedTasksRoute =
+  ApiTimesheetSuggestedTasksRouteImport.update({
+    id: '/suggested-tasks',
+    path: '/suggested-tasks',
+    getParentRoute: () => ApiTimesheetRoute,
+  } as any)
 const ApiTimesheetWithdrawRoute = ApiTimesheetWithdrawRouteImport.update({
   id: '/withdraw',
   path: '/withdraw',
@@ -172,12 +197,14 @@ const ApiSettingsReminderTestRoute = ApiSettingsReminderTestRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/approvals': typeof ApiApprovalsRouteWithChildren
+  '/api/budgets': typeof ApiBudgetsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/timer': typeof ApiTimerRouteWithChildren
   '/api/timesheet': typeof ApiTimesheetRouteWithChildren
   '/api/approvals/batch': typeof ApiApprovalsBatchRoute
+  '/api/budgets/$projectId': typeof ApiBudgetsProjectIdRoute
   '/api/downloads/$token': typeof ApiDownloadsTokenRoute
   '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/reports/projects': typeof ApiReportsProjectsRoute
@@ -188,8 +215,10 @@ export interface FileRoutesByFullPath {
   '/api/timer/stop': typeof ApiTimerStopRoute
   '/api/timesheet/copy-previous': typeof ApiTimesheetCopyPreviousRoute
   '/api/timesheet/entries': typeof ApiTimesheetEntriesRoute
+  '/api/timesheet/import-tasks': typeof ApiTimesheetImportTasksRoute
   '/api/timesheet/rows': typeof ApiTimesheetRowsRoute
   '/api/timesheet/submit': typeof ApiTimesheetSubmitRoute
+  '/api/timesheet/suggested-tasks': typeof ApiTimesheetSuggestedTasksRoute
   '/api/timesheet/withdraw': typeof ApiTimesheetWithdrawRoute
   '/api/approvals/$id/approve': typeof ApiApprovalsIdApproveRoute
   '/api/approvals/$id/reject': typeof ApiApprovalsIdRejectRoute
@@ -200,12 +229,14 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/approvals': typeof ApiApprovalsRouteWithChildren
+  '/api/budgets': typeof ApiBudgetsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/timer': typeof ApiTimerRouteWithChildren
   '/api/timesheet': typeof ApiTimesheetRouteWithChildren
   '/api/approvals/batch': typeof ApiApprovalsBatchRoute
+  '/api/budgets/$projectId': typeof ApiBudgetsProjectIdRoute
   '/api/downloads/$token': typeof ApiDownloadsTokenRoute
   '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/reports/projects': typeof ApiReportsProjectsRoute
@@ -216,8 +247,10 @@ export interface FileRoutesByTo {
   '/api/timer/stop': typeof ApiTimerStopRoute
   '/api/timesheet/copy-previous': typeof ApiTimesheetCopyPreviousRoute
   '/api/timesheet/entries': typeof ApiTimesheetEntriesRoute
+  '/api/timesheet/import-tasks': typeof ApiTimesheetImportTasksRoute
   '/api/timesheet/rows': typeof ApiTimesheetRowsRoute
   '/api/timesheet/submit': typeof ApiTimesheetSubmitRoute
+  '/api/timesheet/suggested-tasks': typeof ApiTimesheetSuggestedTasksRoute
   '/api/timesheet/withdraw': typeof ApiTimesheetWithdrawRoute
   '/api/approvals/$id/approve': typeof ApiApprovalsIdApproveRoute
   '/api/approvals/$id/reject': typeof ApiApprovalsIdRejectRoute
@@ -229,12 +262,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/approvals': typeof ApiApprovalsRouteWithChildren
+  '/api/budgets': typeof ApiBudgetsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/timer': typeof ApiTimerRouteWithChildren
   '/api/timesheet': typeof ApiTimesheetRouteWithChildren
   '/api/approvals/batch': typeof ApiApprovalsBatchRoute
+  '/api/budgets/$projectId': typeof ApiBudgetsProjectIdRoute
   '/api/downloads/$token': typeof ApiDownloadsTokenRoute
   '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/reports/projects': typeof ApiReportsProjectsRoute
@@ -245,8 +280,10 @@ export interface FileRoutesById {
   '/api/timer/stop': typeof ApiTimerStopRoute
   '/api/timesheet/copy-previous': typeof ApiTimesheetCopyPreviousRoute
   '/api/timesheet/entries': typeof ApiTimesheetEntriesRoute
+  '/api/timesheet/import-tasks': typeof ApiTimesheetImportTasksRoute
   '/api/timesheet/rows': typeof ApiTimesheetRowsRoute
   '/api/timesheet/submit': typeof ApiTimesheetSubmitRoute
+  '/api/timesheet/suggested-tasks': typeof ApiTimesheetSuggestedTasksRoute
   '/api/timesheet/withdraw': typeof ApiTimesheetWithdrawRoute
   '/api/approvals/$id/approve': typeof ApiApprovalsIdApproveRoute
   '/api/approvals/$id/reject': typeof ApiApprovalsIdRejectRoute
@@ -259,12 +296,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/api/approvals'
+    | '/api/budgets'
     | '/api/health'
     | '/api/me'
     | '/api/projects'
     | '/api/timer'
     | '/api/timesheet'
     | '/api/approvals/batch'
+    | '/api/budgets/$projectId'
     | '/api/downloads/$token'
     | '/api/downloads/sign'
     | '/api/reports/projects'
@@ -275,8 +314,10 @@ export interface FileRouteTypes {
     | '/api/timer/stop'
     | '/api/timesheet/copy-previous'
     | '/api/timesheet/entries'
+    | '/api/timesheet/import-tasks'
     | '/api/timesheet/rows'
     | '/api/timesheet/submit'
+    | '/api/timesheet/suggested-tasks'
     | '/api/timesheet/withdraw'
     | '/api/approvals/$id/approve'
     | '/api/approvals/$id/reject'
@@ -287,12 +328,14 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/api/approvals'
+    | '/api/budgets'
     | '/api/health'
     | '/api/me'
     | '/api/projects'
     | '/api/timer'
     | '/api/timesheet'
     | '/api/approvals/batch'
+    | '/api/budgets/$projectId'
     | '/api/downloads/$token'
     | '/api/downloads/sign'
     | '/api/reports/projects'
@@ -303,8 +346,10 @@ export interface FileRouteTypes {
     | '/api/timer/stop'
     | '/api/timesheet/copy-previous'
     | '/api/timesheet/entries'
+    | '/api/timesheet/import-tasks'
     | '/api/timesheet/rows'
     | '/api/timesheet/submit'
+    | '/api/timesheet/suggested-tasks'
     | '/api/timesheet/withdraw'
     | '/api/approvals/$id/approve'
     | '/api/approvals/$id/reject'
@@ -315,12 +360,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/api/approvals'
+    | '/api/budgets'
     | '/api/health'
     | '/api/me'
     | '/api/projects'
     | '/api/timer'
     | '/api/timesheet'
     | '/api/approvals/batch'
+    | '/api/budgets/$projectId'
     | '/api/downloads/$token'
     | '/api/downloads/sign'
     | '/api/reports/projects'
@@ -331,8 +378,10 @@ export interface FileRouteTypes {
     | '/api/timer/stop'
     | '/api/timesheet/copy-previous'
     | '/api/timesheet/entries'
+    | '/api/timesheet/import-tasks'
     | '/api/timesheet/rows'
     | '/api/timesheet/submit'
+    | '/api/timesheet/suggested-tasks'
     | '/api/timesheet/withdraw'
     | '/api/approvals/$id/approve'
     | '/api/approvals/$id/reject'
@@ -344,6 +393,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiApprovalsRoute: typeof ApiApprovalsRouteWithChildren
+  ApiBudgetsRoute: typeof ApiBudgetsRouteWithChildren
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMeRoute: typeof ApiMeRoute
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
@@ -370,6 +420,13 @@ declare module '@tanstack/react-router' {
       path: '/api/approvals'
       fullPath: '/api/approvals'
       preLoaderRoute: typeof ApiApprovalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/budgets': {
+      id: '/api/budgets'
+      path: '/api/budgets'
+      fullPath: '/api/budgets'
+      preLoaderRoute: typeof ApiBudgetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/health': {
@@ -413,6 +470,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/approvals/batch'
       preLoaderRoute: typeof ApiApprovalsBatchRouteImport
       parentRoute: typeof ApiApprovalsRoute
+    }
+    '/api/budgets/$projectId': {
+      id: '/api/budgets/$projectId'
+      path: '/$projectId'
+      fullPath: '/api/budgets/$projectId'
+      preLoaderRoute: typeof ApiBudgetsProjectIdRouteImport
+      parentRoute: typeof ApiBudgetsRoute
     }
     '/api/downloads/$token': {
       id: '/api/downloads/$token'
@@ -484,6 +548,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTimesheetEntriesRouteImport
       parentRoute: typeof ApiTimesheetRoute
     }
+    '/api/timesheet/import-tasks': {
+      id: '/api/timesheet/import-tasks'
+      path: '/import-tasks'
+      fullPath: '/api/timesheet/import-tasks'
+      preLoaderRoute: typeof ApiTimesheetImportTasksRouteImport
+      parentRoute: typeof ApiTimesheetRoute
+    }
     '/api/timesheet/rows': {
       id: '/api/timesheet/rows'
       path: '/rows'
@@ -496,6 +567,13 @@ declare module '@tanstack/react-router' {
       path: '/submit'
       fullPath: '/api/timesheet/submit'
       preLoaderRoute: typeof ApiTimesheetSubmitRouteImport
+      parentRoute: typeof ApiTimesheetRoute
+    }
+    '/api/timesheet/suggested-tasks': {
+      id: '/api/timesheet/suggested-tasks'
+      path: '/suggested-tasks'
+      fullPath: '/api/timesheet/suggested-tasks'
+      preLoaderRoute: typeof ApiTimesheetSuggestedTasksRouteImport
       parentRoute: typeof ApiTimesheetRoute
     }
     '/api/timesheet/withdraw': {
@@ -561,6 +639,18 @@ const ApiApprovalsRouteWithChildren = ApiApprovalsRoute._addFileChildren(
   ApiApprovalsRouteChildren,
 )
 
+interface ApiBudgetsRouteChildren {
+  ApiBudgetsProjectIdRoute: typeof ApiBudgetsProjectIdRoute
+}
+
+const ApiBudgetsRouteChildren: ApiBudgetsRouteChildren = {
+  ApiBudgetsProjectIdRoute: ApiBudgetsProjectIdRoute,
+}
+
+const ApiBudgetsRouteWithChildren = ApiBudgetsRoute._addFileChildren(
+  ApiBudgetsRouteChildren,
+)
+
 interface ApiProjectsRouteChildren {
   ApiProjectsProjectIdTasksRoute: typeof ApiProjectsProjectIdTasksRoute
 }
@@ -592,16 +682,20 @@ const ApiTimerRouteWithChildren = ApiTimerRoute._addFileChildren(
 interface ApiTimesheetRouteChildren {
   ApiTimesheetCopyPreviousRoute: typeof ApiTimesheetCopyPreviousRoute
   ApiTimesheetEntriesRoute: typeof ApiTimesheetEntriesRoute
+  ApiTimesheetImportTasksRoute: typeof ApiTimesheetImportTasksRoute
   ApiTimesheetRowsRoute: typeof ApiTimesheetRowsRoute
   ApiTimesheetSubmitRoute: typeof ApiTimesheetSubmitRoute
+  ApiTimesheetSuggestedTasksRoute: typeof ApiTimesheetSuggestedTasksRoute
   ApiTimesheetWithdrawRoute: typeof ApiTimesheetWithdrawRoute
 }
 
 const ApiTimesheetRouteChildren: ApiTimesheetRouteChildren = {
   ApiTimesheetCopyPreviousRoute: ApiTimesheetCopyPreviousRoute,
   ApiTimesheetEntriesRoute: ApiTimesheetEntriesRoute,
+  ApiTimesheetImportTasksRoute: ApiTimesheetImportTasksRoute,
   ApiTimesheetRowsRoute: ApiTimesheetRowsRoute,
   ApiTimesheetSubmitRoute: ApiTimesheetSubmitRoute,
+  ApiTimesheetSuggestedTasksRoute: ApiTimesheetSuggestedTasksRoute,
   ApiTimesheetWithdrawRoute: ApiTimesheetWithdrawRoute,
 }
 
@@ -623,6 +717,7 @@ const ApiSettingsReminderRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiApprovalsRoute: ApiApprovalsRouteWithChildren,
+  ApiBudgetsRoute: ApiBudgetsRouteWithChildren,
   ApiHealthRoute: ApiHealthRoute,
   ApiMeRoute: ApiMeRoute,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,

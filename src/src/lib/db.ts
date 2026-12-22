@@ -85,6 +85,20 @@ function initSchema(db: Database.Database): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS project_budgets (
+      project_id TEXT PRIMARY KEY,
+      project_name TEXT NOT NULL,
+      budget_hours REAL NOT NULL,
+      cost_rate REAL NOT NULL DEFAULT 0,
+      billable_rate REAL NOT NULL DEFAULT 0,
+      alert_threshold_pct INTEGER NOT NULL DEFAULT 80,
+      owner_user_id INTEGER,
+      alert_warn_sent_at TEXT,
+      alert_exceed_sent_at TEXT,
+      updated_by INTEGER,
+      updated_at TEXT NOT NULL
+    );
   `)
 }
 
@@ -436,6 +450,47 @@ function seedIfEmpty(db: Database.Database): void {
   tx()
 }
 
+function seedBudgetsIfEmpty(db: Database.Database): void {
+  if (process.env.TIMESHEET_SKIP_SEED === 'true') return
+  const row = db
+    .prepare('SELECT COUNT(*) AS cnt FROM project_budgets')
+    .get() as { cnt: number }
+  if (row.cnt > 0) return
+
+  // 仅当数据库中存在对应预置项目工时（或刚初始化示例数据）时，幂等注入 2 条预算记录
+  const hoursFor = (pid: number): number => {
+    const r = db
+      .prepare(
+        'SELECT COALESCE(SUM(hours), 0) AS total FROM time_entries WHERE project_id = ? AND hours > 0',
+      )
+      .get(pid) as { total: number }
+    return Number(r?.total || 0)
+  }
+
+  const h1 = hoursFor(1001)
+  const h2 = hoursFor(1002)
+  if (h1 <= 0 && h2 <= 0) return
+
+  // 让项目 1001 处于约 85% 预警态，项目 1002 处于约 58% 正常态
+  const budget1 = h1 > 0 ? Math.max(80, Math.round(h1 / 0.85 / 8) * 8) : 200
+  const budget2 = h2 > 0 ? Math.max(80, Math.round(h2 / 0.58 / 8) * 8) : 240
+  const nowIso = new Date().toISOString()
+
+  const stmt = db.prepare(`
+    INSERT OR IGNORE INTO project_budgets (
+      project_id, project_name, budget_hours, cost_rate, billable_rate,
+      alert_threshold_pct, owner_user_id, alert_warn_sent_at, alert_exceed_sent_at,
+      updated_by, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?)
+  `)
+
+  const tx = db.transaction(() => {
+    stmt.run('1001', 'DooTask 插件平台研发', budget1, 220, 420, 80, 1, nowIso)
+    stmt.run('1002', '客户成功与定制交付', budget2, 200, 460, 80, 1, nowIso)
+  })
+  tx()
+}
+
 export function getDb(): Database.Database {
   const g = globalThis as unknown as Record<symbol, Database.Database | undefined>
   if (g[DB_SYMBOL]) {
@@ -450,6 +505,7 @@ export function getDb(): Database.Database {
   const db = new Database(dbPath)
   initSchema(db)
   seedIfEmpty(db)
+  seedBudgetsIfEmpty(db)
 
   g[DB_SYMBOL] = db
   return db

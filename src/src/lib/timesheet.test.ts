@@ -7,23 +7,33 @@ import {
 } from '#/lib/dates'
 import { resetDbForTesting } from '#/lib/db'
 import {
+  checkAndNotifyProjectBudget,
   setNotifySenderForTesting,
   setTokenVerifierForTesting,
 } from '#/lib/dootask-server'
 import {
   handleBatchApprovals,
   handleCopyPreviousWeek,
+  handleDeleteBudget,
+  handleImportTasks,
   handleListApprovals,
   handleReviewApproval,
   handleShortDownload,
   handleSignDownload,
   handleSubmitTimesheet,
+  handleUpsertBudget,
   handleUpsertEntry,
   handleWithdrawTimesheet,
 } from '#/lib/handlers/timesheet'
 import { runReminderCheck } from '#/lib/reminder-job'
+import {
+  classifyBudgetStatus,
+  getProjectBudget,
+  upsertProjectBudget,
+} from '#/lib/repo/budgets'
 import { saveReminderConfig } from '#/lib/repo/settings'
 import {
+  buildSuggestedTasks,
   buildWeeklyTimesheetResponse,
   cancelRunningTimer,
   classifyWorkload,
@@ -431,5 +441,255 @@ describe('timesheet core logic', () => {
       }),
     )
     expect(copyRes.status).toBe(200)
+  })
+
+  it('computes project budget burn rate, deduplicated alerts, and resets when budget is raised', async () => {
+    expect(classifyBudgetStatus(null, null)).toBe('none')
+    expect(classifyBudgetStatus(65, 80)).toBe('normal')
+    expect(classifyBudgetStatus(80, 80)).toBe('warning')
+    expect(classifyBudgetStatus(105, 80)).toBe('exceeded')
+
+    const alerts: Array<{ userid: number; text: string }> = []
+    setNotifySenderForTesting(async (userid, text) => {
+      alerts.push({ userid, text })
+      return true
+    })
+
+    // Non-admin cannot set budget
+    const forbiddenBudget = await handleUpsertBudget(
+      authRequest('http://localhost/apps/timesheet/api/budgets/2001', {
+        method: 'PUT',
+        token: 'tok-member',
+        body: { projectName: '预算测试项目', budgetHours: 40 },
+      }),
+      '2001',
+    )
+    expect(forbiddenBudget.status).toBe(403)
+
+    // Admin sets budget: 40h, warning at 80% (32h), owner = 1
+    const okBudget = await handleUpsertBudget(
+      authRequest('http://localhost/apps/timesheet/api/budgets/2001', {
+        method: 'PUT',
+        token: 'tok-admin',
+        body: {
+          projectName: '预算测试项目',
+          budgetHours: 40,
+          costRate: 200,
+          billableRate: 400,
+          alertThresholdPct: 80,
+          ownerUserId: 1,
+        },
+      }),
+      '2001',
+    )
+    expect(okBudget.status).toBe(200)
+
+    // Log 32h -> hits 80% warning
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart: '2026-12-21',
+      projectId: 2001,
+      projectName: '预算测试项目',
+      taskId: 1,
+      taskName: '核心开发',
+      workDate: '2026-12-21',
+      hours: 16,
+      billable: true,
+    })
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart: '2026-12-21',
+      projectId: 2001,
+      projectName: '预算测试项目',
+      taskId: 1,
+      taskName: '核心开发',
+      workDate: '2026-12-22',
+      hours: 16,
+      billable: true,
+    })
+
+    const rWarn1 = await checkAndNotifyProjectBudget(2001, null)
+    expect(rWarn1.triggered).toBe(true)
+    expect(rWarn1.level).toBe('warning')
+    expect(alerts.length).toBe(1)
+    expect(alerts[0].text).toContain('**【项目预算预警】')
+    expect(alerts[0].text).toContain('"tab":"projects"')
+
+    // Second check at 80% is deduplicated
+    const rWarn2 = await checkAndNotifyProjectBudget(2001, null)
+    expect(rWarn2.triggered).toBe(false)
+    expect(alerts.length).toBe(1)
+
+    // Log 10 more hours (total 42h -> 105% exceeded)
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart: '2026-12-21',
+      projectId: 2001,
+      projectName: '预算测试项目',
+      taskId: 1,
+      taskName: '核心开发',
+      workDate: '2026-12-23',
+      hours: 10,
+      billable: true,
+    })
+    const rExceed = await checkAndNotifyProjectBudget(2001, null)
+    expect(rExceed.triggered).toBe(true)
+    expect(rExceed.level).toBe('exceeded')
+    expect(alerts.length).toBe(2)
+    expect(alerts[1].text).toContain('**【项目预算超支】')
+
+    // Verify project report merges budget, cost, revenue, and CSV columns
+    const report = getProjectReport('2026-12-21', '2026-12-27')
+    const p = report.projects.find((x) => x.projectId === 2001)!
+    expect(p.budgetHours).toBe(40)
+    expect(p.allTimeHours).toBe(42)
+    expect(p.burnPct).toBe(105)
+    expect(p.budgetStatus).toBe('exceeded')
+    expect(p.estimatedCost).toBe(8400)
+    expect(p.estimatedRevenue).toBe(16800)
+
+    const signRes = await handleSignDownload(
+      authRequest('http://localhost/apps/timesheet/api/downloads/sign', {
+        method: 'POST',
+        token: 'tok-admin',
+        body: { type: 'projects', range: 'custom', start: '2026-12-21', end: '2026-12-27' },
+      }),
+    )
+    const signed = (await signRes.json()) as { downloadUrl: string }
+    const dl = await handleShortDownload(
+      authRequest(`http://localhost${signed.downloadUrl}`),
+      signed.downloadUrl.split('/').pop()!,
+    )
+    const csv = await dl.text()
+    expect(csv).toContain('预算工时(h)')
+    expect(csv).toContain('105')
+    expect(csv).toContain('8400')
+
+    // Raise budget to 100h (42/100 = 42% < 80%) -> alert flags reset automatically
+    upsertProjectBudget({
+      projectId: '2001',
+      projectName: '预算测试项目',
+      budgetHours: 100,
+      alertThresholdPct: 80,
+      ownerUserId: 1,
+    })
+    const resetBudget = getProjectBudget('2001')!
+    expect(resetBudget.alertWarnSentAt).toBeNull()
+    expect(resetBudget.alertExceedSentAt).toBeNull()
+
+    // Delete budget
+    const delRes = await handleDeleteBudget(
+      authRequest('http://localhost/apps/timesheet/api/budgets/2001', {
+        method: 'DELETE',
+        token: 'tok-admin',
+      }),
+      '2001',
+    )
+    expect(delRes.status).toBe(200)
+    expect(getProjectBudget('2001')).toBeNull()
+  })
+
+  it('ranks suggested tasks by relevance, flags duplicates, and imports idempotently', async () => {
+    const weekStart = '2026-12-21'
+    // Pre-existing row in week
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart,
+      projectId: 1001,
+      projectName: '项目A',
+      taskId: 901,
+      taskName: '已在周表中的任务',
+      workDate: '2026-12-21',
+      hours: 2,
+    })
+
+    const sheet = buildWeeklyTimesheetResponse(MEMBER_USER, weekStart)
+    const suggested = buildSuggestedTasks({
+      currentUserId: MEMBER_USER.userid,
+      weekStart,
+      existingRows: sheet.rows,
+      rawTasks: [
+        {
+          id: 901,
+          name: '已在周表中的任务',
+          projectId: 1001,
+          projectName: '项目A',
+          completeAt: null,
+          updatedAt: '2026-12-22 10:00:00',
+          startAt: null,
+          endAt: null,
+          userIds: [MEMBER_USER.userid],
+        },
+        {
+          id: 902,
+          name: '他人已完成的历史任务',
+          projectId: 1002,
+          projectName: '项目B',
+          completeAt: '2026-12-10 18:00:00',
+          updatedAt: '2026-12-10 18:00:00',
+          startAt: null,
+          endAt: null,
+          userIds: [999],
+        },
+        {
+          id: 903,
+          name: '我负责且本周更新截止的重点任务',
+          projectId: 1001,
+          projectName: '项目A',
+          completeAt: null,
+          updatedAt: '2026-12-22 11:00:00',
+          startAt: '2026-12-21 09:00:00',
+          endAt: '2026-12-25 18:00:00',
+          userIds: [MEMBER_USER.userid],
+        },
+      ],
+    })
+
+    // 903 should rank #1 (unimported + assigned + incomplete + updated & due this week)
+    expect(suggested[0].taskId).toBe(903)
+    expect(suggested[0].alreadyInWeek).toBe(false)
+    expect(suggested[0].reasonTags).toContain('updated_this_week')
+    expect(suggested[0].reasonTags).toContain('due_this_week')
+    expect(suggested[0].reasonTags).toContain('assigned_to_me')
+
+    // 901 should be flagged alreadyInWeek and sorted after unimported tasks
+    const item901 = suggested.find((x) => x.taskId === 901)!
+    expect(item901.alreadyInWeek).toBe(true)
+
+    // Batch import 903 (with 2h default) + 901 (0h -> skipped as already exists)
+    const importRes = await handleImportTasks(
+      authRequest('http://localhost/apps/timesheet/api/timesheet/import-tasks', {
+        method: 'POST',
+        token: 'tok-member',
+        body: {
+          weekStart,
+          items: [
+            {
+              projectId: 1001,
+              projectName: '项目A',
+              taskId: 903,
+              taskTitle: '我负责且本周更新截止的重点任务',
+              billable: true,
+              defaultDay: '2026-12-22',
+              defaultHours: 2,
+            },
+            {
+              projectId: 1001,
+              projectName: '项目A',
+              taskId: 901,
+              taskTitle: '已在周表中的任务',
+              billable: true,
+              defaultHours: 0,
+            },
+          ],
+        },
+      }),
+    )
+    expect(importRes.status).toBe(200)
+    const imported = (await importRes.json()) as {
+      importedCount: number
+      skippedCount: number
+      timesheet: { rows: Array<unknown>; totalHours: number }
+    }
+    expect(imported.importedCount).toBe(1)
+    expect(imported.skippedCount).toBe(1)
+    expect(imported.timesheet.rows.length).toBe(2)
+    expect(imported.timesheet.totalHours).toBe(4) // 2h existing + 2h imported
   })
 })

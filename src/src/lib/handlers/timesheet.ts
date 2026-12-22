@@ -16,13 +16,20 @@ import {
   todayYmd,
 } from '#/lib/dates'
 import {
+  checkAndNotifyProjectBudget,
   ensureBot,
   listDooTaskProjects,
   listDooTaskProjectTasks,
+  listDooTaskRecentTasks,
   notifyAdminsOnSubmit,
   notifyOwnerOnReview,
   syncAdminBadges,
 } from '#/lib/dootask-server'
+import {
+  deleteProjectBudget,
+  listProjectBudgets,
+  upsertProjectBudget,
+} from '#/lib/repo/budgets'
 import {
   buildCsv,
   consumeShortDownload,
@@ -36,6 +43,7 @@ import {
   saveReminderConfig,
 } from '#/lib/repo/settings'
 import {
+  buildSuggestedTasks,
   buildWeeklyTimesheetResponse,
   cancelRunningTimer,
   copyPreviousWeekRows,
@@ -44,6 +52,7 @@ import {
   getProjectReport,
   getRunningTimer,
   getWorkloadReport,
+  importTasksToWeek,
   listApprovals,
   reviewTimesheet,
   startRunningTimer,
@@ -53,7 +62,7 @@ import {
   withdrawTimesheet,
 } from '#/lib/repo/timesheet'
 
-const APP_VERSION = process.env.TIMESHEET_VERSION || '0.1.0'
+const APP_VERSION = process.env.TIMESHEET_VERSION || '0.2.0'
 
 export async function handleHealth(): Promise<Response> {
   return Response.json({
@@ -153,6 +162,12 @@ export async function handleStopTimer(request: Request): Promise<Response> {
       note: typeof body.note === 'string' ? body.note : undefined,
       billable: typeof body.billable === 'boolean' ? body.billable : undefined,
     })
+    if (result.entry.projectId > 0 && result.addedHours > 0) {
+      void checkAndNotifyProjectBudget(
+        result.entry.projectId,
+        tokenFrom(request),
+      ).catch(() => {})
+    }
     return Response.json(result)
   } catch (err) {
     return badRequest(err instanceof Error ? err.message : '停止计时失败')
@@ -208,6 +223,12 @@ export async function handleUpsertEntry(request: Request): Promise<Response> {
 
   try {
     const entry = upsertTimeEntry(auth, parsed.data)
+    if (parsed.data.projectId > 0 && parsed.data.hours > 0) {
+      void checkAndNotifyProjectBudget(
+        parsed.data.projectId,
+        tokenFrom(request),
+      ).catch(() => {})
+    }
     const weekStart = getWeekStart(parsed.data.weekStart || parsed.data.workDate)
     const sheet = buildWeeklyTimesheetResponse(auth, weekStart)
     return Response.json({ entry, timesheet: sheet })
@@ -547,8 +568,30 @@ export async function handleSignDownload(request: Request): Promise<Response> {
       resolved.end,
       auth.isAdmin ? undefined : auth.userid,
     )
+    const budgetStatusLabel: Record<string, string> = {
+      none: '未设预算',
+      normal: '正常',
+      warning: '预警',
+      exceeded: '已超支',
+    }
     csv = buildCsv(
-      ['项目名称', '统计区间', '总工时(h)', '折合人天(8h/天)', '可计费工时(h)', '不可计费工时(h)', '可计费占比(%)', '参与人数'],
+      [
+        '项目名称',
+        '统计区间',
+        '区间工时(h)',
+        '折合人天(8h/天)',
+        '可计费工时(h)',
+        '不可计费工时(h)',
+        '可计费占比(%)',
+        '参与人数',
+        '预算工时(h)',
+        '预算人天',
+        '累计已耗(h)',
+        '预算消耗率(%)',
+        '预算状态',
+        '估算人力成本(元)',
+        '估算计费产值(元)',
+      ],
       report.projects.map((p) => [
         p.projectName,
         `${report.startDate} ~ ${report.endDate}`,
@@ -558,6 +601,13 @@ export async function handleSignDownload(request: Request): Promise<Response> {
         p.nonBillableHours,
         p.billablePct,
         p.memberCount,
+        p.budgetHours ?? '',
+        p.budgetPersonDays ?? '',
+        p.allTimeHours,
+        p.burnPct ?? '',
+        budgetStatusLabel[p.budgetStatus] || p.budgetStatus,
+        p.costRate > 0 ? p.estimatedCost : '',
+        p.billableRate > 0 ? p.estimatedRevenue : '',
       ]),
     )
     filename = `projects-report-${report.startDate}_${report.endDate}.csv`
@@ -674,4 +724,167 @@ export async function handleSendTestReminder(
     sent,
     botReady: Boolean(getBotConfig().token),
   })
+}
+
+// ==================== v0.2.0 智能任务推荐与批量导入 ====================
+
+export async function handleSuggestedTasks(request: Request): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+
+  const url = new URL(request.url)
+  const weekParam = url.searchParams.get('week') || todayYmd()
+  if (!isValidYmd(weekParam)) {
+    return badRequest('无效的日期参数 week（格式需为 YYYY-MM-DD）')
+  }
+
+  const weekStart = getWeekStart(weekParam)
+  const sheet = buildWeeklyTimesheetResponse(auth, weekStart)
+  const { tasks, standalone } = await listDooTaskRecentTasks(tokenFrom(request))
+
+  if (standalone) {
+    return Response.json({
+      weekStart,
+      items: [],
+      standalone: true,
+      message: '当前处于独立运行模式，请在 DooTask 客户端内打开以自动拉取项目任务',
+    })
+  }
+
+  const items = buildSuggestedTasks({
+    rawTasks: tasks,
+    currentUserId: auth.userid,
+    weekStart,
+    existingRows: sheet.rows,
+  })
+
+  return Response.json({
+    weekStart,
+    items,
+    standalone: false,
+    message:
+      items.length === 0 ? '暂无可导入的 DooTask 进行中或近期任务' : undefined,
+  })
+}
+
+const importTasksSchema = z.object({
+  weekStart: z.string().refine(isValidYmd, '无效的周起始日期 weekStart'),
+  items: z
+    .array(
+      z.object({
+        projectId: z.coerce.number().int().min(0).default(0),
+        projectName: z.string().trim().min(1).max(120),
+        taskId: z.coerce.number().int().min(0).default(0),
+        taskTitle: z.string().trim().min(1).max(200),
+        billable: z.boolean().optional().default(true),
+        defaultDay: z.string().optional(),
+        defaultHours: z.coerce.number().min(0).max(24).optional().default(0),
+      }),
+    )
+    .min(1, '请至少选择一个待导入任务')
+    .max(50),
+})
+
+export async function handleImportTasks(request: Request): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+
+  const body = await readJson(request)
+  const parsed = importTasksSchema.safeParse(body)
+  if (!parsed.success) {
+    return badRequest(parsed.error.issues[0]?.message || '导入参数无效')
+  }
+
+  try {
+    const result = importTasksToWeek(auth, parsed.data)
+    const token = tokenFrom(request)
+    for (const pid of result.touchedProjectIds) {
+      void checkAndNotifyProjectBudget(pid, token).catch(() => {})
+    }
+    const sheet = buildWeeklyTimesheetResponse(auth, parsed.data.weekStart)
+    return Response.json({
+      importedCount: result.importedCount,
+      skippedCount: result.skippedCount,
+      timesheet: sheet,
+    })
+  } catch (err) {
+    return badRequest(err instanceof Error ? err.message : '导入任务失败')
+  }
+}
+
+// ==================== v0.2.0 项目预算与费率管理 ====================
+
+export async function handleListBudgets(request: Request): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+
+  return Response.json({
+    items: listProjectBudgets(),
+    canManage: auth.isAdmin,
+  })
+}
+
+const upsertBudgetSchema = z.object({
+  projectName: z.string().trim().min(1, '请填写项目名称').max(120),
+  budgetHours: z.coerce.number().positive('预算工时必须大于 0').max(100000),
+  costRate: z.coerce.number().min(0).max(100000).optional().default(0),
+  billableRate: z.coerce.number().min(0).max(100000).optional().default(0),
+  alertThresholdPct: z.coerce
+    .number()
+    .int()
+    .min(10, '预警阈值不能低于 10%')
+    .max(100, '预警阈值不能超过 100%')
+    .optional()
+    .default(80),
+  ownerUserId: z.coerce.number().int().min(0).nullable().optional().default(null),
+})
+
+export async function handleUpsertBudget(
+  request: Request,
+  projectId: string,
+): Promise<Response> {
+  const auth = await requireAdmin(request)
+  if (auth instanceof Response) return auth
+
+  const cleanId = projectId.trim()
+  if (!cleanId) return badRequest('无效的项目 ID')
+
+  const body = await readJson(request)
+  const parsed = upsertBudgetSchema.safeParse(body)
+  if (!parsed.success) {
+    return badRequest(parsed.error.issues[0]?.message || '预算参数无效')
+  }
+
+  try {
+    const budget = upsertProjectBudget({
+      projectId: cleanId,
+      projectName: parsed.data.projectName,
+      budgetHours: parsed.data.budgetHours,
+      costRate: parsed.data.costRate,
+      billableRate: parsed.data.billableRate,
+      alertThresholdPct: parsed.data.alertThresholdPct,
+      ownerUserId:
+        parsed.data.ownerUserId && parsed.data.ownerUserId > 0
+          ? parsed.data.ownerUserId
+          : null,
+      updatedBy: auth.userid,
+    })
+    return Response.json({ budget })
+  } catch (err) {
+    return badRequest(err instanceof Error ? err.message : '保存项目预算失败')
+  }
+}
+
+export async function handleDeleteBudget(
+  request: Request,
+  projectId: string,
+): Promise<Response> {
+  const auth = await requireAdmin(request)
+  if (auth instanceof Response) return auth
+
+  const deleted = deleteProjectBudget(projectId)
+  if (!deleted) {
+    return notFound('该项目尚未配置预算')
+  }
+  return Response.json({ deleted: true })
 }

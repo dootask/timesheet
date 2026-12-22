@@ -134,6 +134,52 @@ export interface MemberWorkload {
   }>
 }
 
+export type BudgetStatus = 'none' | 'normal' | 'warning' | 'exceeded'
+
+export interface ProjectBudget {
+  projectId: string
+  projectName: string
+  budgetHours: number
+  budgetPersonDays: number
+  costRate: number
+  billableRate: number
+  alertThresholdPct: number
+  ownerUserId: number | null
+  alertWarnSentAt: string | null
+  alertExceedSentAt: string | null
+  updatedBy: number | null
+  updatedAt: string
+}
+
+export interface ProjectBudgetOverview extends ProjectBudget {
+  allTimeHours: number
+  burnPct: number
+  remainingHours: number
+  budgetStatus: BudgetStatus
+  estimatedCost: number
+  estimatedRevenue: number
+}
+
+export type SuggestedTaskReason =
+  | 'updated_this_week'
+  | 'in_progress'
+  | 'due_this_week'
+  | 'assigned_to_me'
+
+export interface SuggestedTask {
+  taskId: number
+  taskTitle: string
+  projectId: number
+  projectName: string
+  completeAt: string | null
+  updatedAt: string | null
+  startAt: string | null
+  endAt: string | null
+  assignedToMe: boolean
+  alreadyInWeek: boolean
+  reasonTags: Array<SuggestedTaskReason>
+}
+
 export interface ProjectReportItem {
   projectId: number
   projectName: string
@@ -143,6 +189,18 @@ export interface ProjectReportItem {
   nonBillableHours: number
   billablePct: number
   memberCount: number
+  budgetHours: number | null
+  budgetPersonDays: number | null
+  allTimeHours: number
+  burnPct: number | null
+  remainingHours: number | null
+  budgetStatus: BudgetStatus
+  costRate: number
+  billableRate: number
+  estimatedCost: number
+  estimatedRevenue: number
+  alertThresholdPct: number | null
+  ownerUserId: number | null
   members: Array<{
     userid: number
     userName: string

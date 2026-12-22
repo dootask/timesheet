@@ -52,7 +52,11 @@ function TimesheetWorkspace() {
     const weekParam = url.searchParams.get('week')
     let changed = false
 
-    if (
+    if (tabParam === 'projects') {
+      setActiveTab('reports')
+      url.searchParams.delete('tab')
+      changed = true
+    } else if (
       tabParam &&
       ['timesheet', 'approvals', 'workload', 'reports', 'settings'].includes(
         tabParam,
@@ -255,7 +259,9 @@ function TimesheetWorkspace() {
             <WorkloadPanel weekStart={weekStart} onWeekChange={setWeekStart} />
           ) : null}
 
-          {activeTab === 'reports' ? <ReportsPanel /> : null}
+          {activeTab === 'reports' ? (
+            <ReportsPanel isAdmin={isAdmin} projects={projects} />
+          ) : null}
 
           {activeTab === 'settings' && isAdmin ? (
             <ReminderSettingsPanel />

@@ -12,9 +12,11 @@ import {
   MessageSquare,
   Plus,
   Send,
+  Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react'
+import { ImportTasksDialog } from '#/components/ImportTasksDialog'
 import {
   AppDialog,
   AppSelect,
@@ -63,6 +65,7 @@ export function WeeklyTimesheet({
 
   // 新增行弹窗状态
   const [addRowOpen, setAddRowOpen] = useState(false)
+  const [importTasksOpen, setImportTasksOpen] = useState(false)
   const [newProjectKey, setNewProjectKey] = useState<string>(
     projects.length > 0 ? String(projects[0].id) : MANUAL_PROJECT,
   )
@@ -417,6 +420,20 @@ export function WeeklyTimesheet({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {data ? (
+            <button
+              type="button"
+              disabled={actionBusy || data.locked}
+              title={data.locked ? t('lockedHint') : t('importTasksBtn')}
+              onClick={() => setImportTasksOpen(true)}
+              className="ts-btn-secondary"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary-text" />
+              <span className="sm:hidden">{t('importTasksBtnShort')}</span>
+              <span className="hidden sm:inline">{t('importTasksBtn')}</span>
+            </button>
+          ) : null}
+
           {data && !data.locked ? (
             <>
               <button
@@ -561,11 +578,19 @@ export function WeeklyTimesheet({
           </div>
           <div className="mt-1 text-xs text-text-3">{t('emptyRowsHint')}</div>
           {!data.locked ? (
-            <div className="mt-4 flex items-center justify-center gap-2">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setImportTasksOpen(true)}
+                className="ts-btn-primary"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{t('importTasksBtn')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setAddRowOpen(true)}
-                className="ts-btn-primary"
+                className="ts-btn-secondary"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t('addRow')}</span>
@@ -826,6 +851,14 @@ export function WeeklyTimesheet({
           </div>
         </div>
       ) : null}
+
+      {/* 从 DooTask 任务一键导入弹窗 */}
+      <ImportTasksDialog
+        open={importTasksOpen}
+        onOpenChange={setImportTasksOpen}
+        weekStart={data?.weekStart ?? weekStart}
+        onImported={onRefresh}
+      />
 
       {/* 新增工时行弹窗 */}
       <AppDialog

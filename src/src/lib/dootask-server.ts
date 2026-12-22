@@ -1,9 +1,14 @@
 import {
+  evaluateBudgetAlert,
+  markBudgetAlertSent,
+} from '#/lib/repo/budgets'
+import {
   getBotConfig,
   getKnownAdminIds,
   setBotConfig,
 } from '#/lib/repo/settings'
 import { countPendingApprovals } from '#/lib/repo/timesheet'
+import type { RawDooTaskTask } from '#/lib/repo/timesheet'
 import type {
   DooTaskProjectLite,
   DooTaskTaskLite,
@@ -527,6 +532,128 @@ export async function notifyAdminsOnSubmit(params: {
     await notifyUser(uid, text, params.operatorToken).catch(() => {})
   }
   await syncAdminBadges()
+}
+
+/** 拉取当前用户在 DooTask 中的近期任务（用于一键智能预填周工时） */
+export async function listDooTaskRecentTasks(
+  token: string | null,
+): Promise<{ tasks: Array<RawDooTaskTask>; standalone: boolean }> {
+  if (!token) {
+    return { tasks: [], standalone: true }
+  }
+
+  try {
+    const client = await makeClient(token)
+    if (!client) return { tasks: [], standalone: false }
+
+    type RawApiTask = {
+      id?: number
+      name?: string
+      project_id?: number
+      project_name?: string
+      project?: { id?: number; name?: string } | null
+      complete_at?: string | null
+      updated_at?: string | null
+      start_at?: string | null
+      end_at?: string | null
+      task_user?: Array<{ userid?: number; owner?: number }>
+    }
+
+    const res = await client.get<{
+      data?: Array<RawApiTask>
+      list?: Array<RawApiTask>
+    }>('/api/project/task/lists', {
+      with_extend: 'project_name',
+      archived: 'no',
+      deleted: 'no',
+      pagesize: 60,
+    })
+
+    const rawList = Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.list)
+        ? res.list
+        : Array.isArray(res)
+          ? (res as Array<RawApiTask>)
+          : []
+
+    const tasks: Array<RawDooTaskTask> = rawList
+      .filter((t) => Number(t.id) > 0 && t.name)
+      .map((t) => ({
+        id: Number(t.id),
+        name: String(t.name),
+        projectId: Number(t.project_id) || 0,
+        projectName:
+          (t.project_name && String(t.project_name).trim()) ||
+          (t.project?.name && String(t.project.name).trim()) ||
+          `项目#${Number(t.project_id) || 0}`,
+        completeAt: t.complete_at ? String(t.complete_at) : null,
+        updatedAt: t.updated_at ? String(t.updated_at) : null,
+        startAt: t.start_at ? String(t.start_at) : null,
+        endAt: t.end_at ? String(t.end_at) : null,
+        userIds: Array.isArray(t.task_user)
+          ? t.task_user
+              .map((u) => Number(u.userid))
+              .filter((id) => Number.isInteger(id) && id > 0)
+          : [],
+      }))
+
+    return { tasks, standalone: false }
+  } catch (e) {
+    console.error('[timesheet] listDooTaskRecentTasks failed:', (e as Error).message)
+    return { tasks: [], standalone: false }
+  }
+}
+
+/**
+ * 检查指定项目是否首次触发预算预警/超支红线，若触发则去重发送机器人告警给负责人及管理员。
+ */
+export async function checkAndNotifyProjectBudget(
+  projectId: string | number,
+  operatorToken: string | null = null,
+): Promise<{ triggered: boolean; level?: 'warning' | 'exceeded'; sentCount: number }> {
+  const numericId = Number(projectId)
+  if (!projectId || (Number.isFinite(numericId) && numericId <= 0)) {
+    return { triggered: false, sentCount: 0 }
+  }
+
+  const alert = evaluateBudgetAlert(projectId)
+  if (!alert) {
+    return { triggered: false, sentCount: 0 }
+  }
+
+  const { level, budget, allTimeHours, burnPct } = alert
+  // 先落库标记避免并发重复发通知
+  markBudgetAlertSent(budget.projectId, level)
+
+  const recipients = new Set<number>(resolveAdminUserIds())
+  if (budget.ownerUserId && budget.ownerUserId > 0) {
+    recipients.add(budget.ownerUserId)
+  }
+
+  const title =
+    level === 'exceeded'
+      ? `**【项目预算超支】${budget.projectName} 工时已超预算**`
+      : `**【项目预算预警】${budget.projectName} 工时消耗已达 ${burnPct}%**`
+
+  const budgetDays = Math.round((budget.budgetHours / 8) * 100) / 100
+  const usedDays = Math.round((allTimeHours / 8) * 100) / 100
+  const text = [
+    title,
+    `- **项目预算**：${budget.budgetHours} 小时（${budgetDays} 人天）`,
+    `- **累计已耗**：${allTimeHours} 小时（${usedDays} 人天，消耗率 ${burnPct}%）`,
+    `- **预警阈值**：${budget.alertThresholdPct}%`,
+    '',
+    buildOpenAppCard({ tab: 'projects' }, '查看项目预算报表'),
+  ].join('\n')
+
+  let sentCount = 0
+  for (const uid of Array.from(recipients).slice(0, 20)) {
+    const ok = await notifyUser(uid, text, operatorToken).catch(() => false)
+    if (ok) sentCount += 1
+  }
+
+  return { triggered: true, level, sentCount }
 }
 
 /** 周报审批结果通知填报人 */

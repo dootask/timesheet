@@ -9,6 +9,11 @@ import {
   secondsToBillableHours,
   todayYmd,
 } from '#/lib/dates'
+import {
+  classifyBudgetStatus,
+  getProjectAllTimeHoursMap,
+  listProjectBudgets,
+} from '#/lib/repo/budgets'
 import { getWeeklyCapacity } from '#/lib/repo/settings'
 import type {
   ApprovalItem,
@@ -16,6 +21,8 @@ import type {
   MemberWorkload,
   ProjectReportItem,
   RunningTimer,
+  SuggestedTask,
+  SuggestedTaskReason,
   TimeEntry,
   TimesheetRecord,
   TimesheetRow,
@@ -1035,6 +1042,13 @@ export function getProjectReport(
   totalManDays: number
   billableHours: number
   billablePct: number
+  budgetSummary: {
+    budgetedProjectCount: number
+    alertProjectCount: number
+    totalEstimatedCost: number
+    totalEstimatedRevenue: number
+    hasRates: boolean
+  }
   projects: Array<ProjectReportItem>
 } {
   const db = getDb()
@@ -1059,6 +1073,10 @@ export function getProjectReport(
           `)
           .all(startDate, endDate)
   ) as Array<DbEntryRow & { user_name: string; user_avatar: string }>
+
+  const budgets = listProjectBudgets()
+  const budgetById = new Map(budgets.map((b) => [b.projectId, b]))
+  const allTimeMap = getProjectAllTimeHoursMap()
 
   const projMap = new Map<
     string,
@@ -1121,10 +1139,42 @@ export function getProjectReport(
     proj.members.set(uid, m)
   }
 
+  let totalEstimatedCost = 0
+  let totalEstimatedRevenue = 0
+  let hasRates = false
+
   const projects: Array<ProjectReportItem> = Array.from(projMap.values())
     .map((p) => {
       const nonBillable =
         Math.round((p.totalHours - p.billableHours) * 100) / 100
+      const budget = budgetById.get(String(p.projectId)) ?? null
+      const allTimeHours = allTimeMap.get(String(p.projectId)) ?? p.totalHours
+      const budgetHours = budget ? budget.budgetHours : null
+      const budgetPersonDays = budget ? budget.budgetPersonDays : null
+      const burnPct =
+        budgetHours && budgetHours > 0
+          ? Math.round((allTimeHours / budgetHours) * 1000) / 10
+          : null
+      const remainingHours =
+        budgetHours !== null
+          ? Math.round((budgetHours - allTimeHours) * 100) / 100
+          : null
+      const budgetStatus = classifyBudgetStatus(
+        burnPct,
+        budget ? budget.alertThresholdPct : null,
+      )
+      const costRate = budget?.costRate ?? 0
+      const billableRate = budget?.billableRate ?? 0
+      const estimatedCost = Math.round(p.totalHours * costRate * 100) / 100
+      const estimatedRevenue =
+        Math.round(p.billableHours * billableRate * 100) / 100
+
+      if (costRate > 0 || billableRate > 0) hasRates = true
+      totalEstimatedCost =
+        Math.round((totalEstimatedCost + estimatedCost) * 100) / 100
+      totalEstimatedRevenue =
+        Math.round((totalEstimatedRevenue + estimatedRevenue) * 100) / 100
+
       return {
         projectId: p.projectId,
         projectName: p.projectName,
@@ -1137,12 +1187,29 @@ export function getProjectReport(
             ? Math.round((p.billableHours / p.totalHours) * 1000) / 10
             : 0,
         memberCount: p.members.size,
+        budgetHours,
+        budgetPersonDays,
+        allTimeHours,
+        burnPct,
+        remainingHours,
+        budgetStatus,
+        costRate,
+        billableRate,
+        estimatedCost,
+        estimatedRevenue,
+        alertThresholdPct: budget ? budget.alertThresholdPct : null,
+        ownerUserId: budget ? budget.ownerUserId : null,
         members: Array.from(p.members.values()).sort(
           (a, b) => b.hours - a.hours,
         ),
       }
     })
     .sort((a, b) => b.totalHours - a.totalHours)
+
+  const budgetedProjectCount = budgets.length
+  const alertProjectCount = budgets.filter(
+    (b) => b.budgetStatus === 'warning' || b.budgetStatus === 'exceeded',
+  ).length
 
   return {
     startDate,
@@ -1152,7 +1219,195 @@ export function getProjectReport(
     billableHours: grandBillable,
     billablePct:
       grandTotal > 0 ? Math.round((grandBillable / grandTotal) * 1000) / 10 : 0,
+    budgetSummary: {
+      budgetedProjectCount,
+      alertProjectCount,
+      totalEstimatedCost,
+      totalEstimatedRevenue,
+      hasRates,
+    },
     projects,
+  }
+}
+
+export interface RawDooTaskTask {
+  id: number
+  name: string
+  projectId: number
+  projectName: string
+  completeAt: string | null
+  updatedAt: string | null
+  startAt: string | null
+  endAt: string | null
+  userIds: Array<number>
+}
+
+function extractYmdPrefix(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim())
+  return m ? m[1] : null
+}
+
+/**
+ * 智能任务推荐排序与去重标注：
+ * 1) 优先展示当前用户参与/负责且本周有更新或进行中的未完成任务
+ * 2) 其次展示近期活跃任务
+ * 3) 标注 alreadyInWeek（是否已在目标周工时表中）及推荐原因标签
+ */
+export function buildSuggestedTasks(params: {
+  rawTasks: Array<RawDooTaskTask>
+  currentUserId: number
+  weekStart: string
+  existingRows: Array<TimesheetRow>
+}): Array<SuggestedTask> {
+  const weekStart = getWeekStart(params.weekStart)
+  const weekEnd = getWeekEnd(weekStart)
+
+  const existingTaskIds = new Set<number>()
+  const existingKeys = new Set<string>()
+  for (const r of params.existingRows) {
+    if (r.taskId > 0) existingTaskIds.add(r.taskId)
+    existingKeys.add(makeRowKey(r.projectId, r.projectName, r.taskId, r.taskName))
+  }
+
+  const scored = params.rawTasks
+    .filter((t) => t.id > 0 && t.name.trim().length > 0)
+    .map((t) => {
+      const assignedToMe = t.userIds.includes(params.currentUserId)
+      const isIncomplete = !t.completeAt
+      const updatedYmd = extractYmdPrefix(t.updatedAt)
+      const endYmd = extractYmdPrefix(t.endAt)
+      const updatedThisWeek = Boolean(
+        updatedYmd && updatedYmd >= weekStart && updatedYmd <= weekEnd,
+      )
+      const dueThisWeek = Boolean(
+        endYmd && endYmd >= weekStart && endYmd <= weekEnd,
+      )
+
+      const reasonTags: Array<SuggestedTaskReason> = []
+      if (updatedThisWeek) reasonTags.push('updated_this_week')
+      if (dueThisWeek) reasonTags.push('due_this_week')
+      if (isIncomplete) reasonTags.push('in_progress')
+      if (assignedToMe) reasonTags.push('assigned_to_me')
+
+      const alreadyInWeek =
+        existingTaskIds.has(t.id) ||
+        existingKeys.has(
+          makeRowKey(t.projectId, t.projectName, t.id, t.name),
+        )
+
+      // 相关性权重：本人参与+未完成+本周更新 > 本人参与+进行中 > 本周更新 > 其他；已导入排在后面便于勾选
+      let score = 0
+      if (!alreadyInWeek) score += 100
+      if (assignedToMe) score += 40
+      if (isIncomplete) score += 25
+      if (updatedThisWeek) score += 20
+      if (dueThisWeek) score += 15
+
+      const item: SuggestedTask = {
+        taskId: t.id,
+        taskTitle: t.name.trim(),
+        projectId: t.projectId,
+        projectName: t.projectName.trim() || `项目#${t.projectId}`,
+        completeAt: t.completeAt,
+        updatedAt: t.updatedAt,
+        startAt: t.startAt,
+        endAt: t.endAt,
+        assignedToMe,
+        alreadyInWeek,
+        reasonTags,
+      }
+      return { item, score, updatedAt: t.updatedAt || '' }
+    })
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    if (b.updatedAt !== a.updatedAt) return b.updatedAt.localeCompare(a.updatedAt)
+    return b.item.taskId - a.item.taskId
+  })
+
+  return scored.map((s) => s.item)
+}
+
+/** 批量从 DooTask 任务一键导入目标周工时行（幂等去重，支持预填默认工时） */
+export function importTasksToWeek(
+  user: Pick<AuthUser, 'userid' | 'nickname' | 'avatar'>,
+  input: {
+    weekStart: string
+    items: Array<{
+      projectId: number
+      projectName: string
+      taskId: number
+      taskTitle: string
+      billable?: boolean
+      defaultDay?: string
+      defaultHours?: number
+    }>
+  },
+): { importedCount: number; skippedCount: number; touchedProjectIds: Array<number> } {
+  const weekStart = getWeekStart(input.weekStart)
+  const weekDays = getWeekDays(weekStart)
+  const sheet = ensureTimesheet(user, weekStart)
+  if (isTimesheetLocked(sheet.status)) {
+    throw new Error('本周工时已提交或已通过，当前锁定不可导入任务')
+  }
+
+  const today = todayYmd()
+  const fallbackDay = weekDays.includes(today) ? today : weekStart
+  const existingEntries = listEntriesForTimesheet(sheet.id)
+  const existingRowKeys = new Set(
+    existingEntries.map((e) =>
+      makeRowKey(e.projectId, e.projectName, e.taskId, e.taskName),
+    ),
+  )
+
+  let importedCount = 0
+  let skippedCount = 0
+  const touchedProjectIds = new Set<number>()
+
+  for (const raw of input.items) {
+    const projectId = Number(raw.projectId) || 0
+    const projectName = (raw.projectName || '').trim() || '未归类项目'
+    const taskId = Number(raw.taskId) || 0
+    const taskName = (raw.taskTitle || '').trim()
+    if (!taskName) continue
+
+    const rowKey = makeRowKey(projectId, projectName, taskId, taskName)
+    const defaultHours = roundHours(Number(raw.defaultHours ?? 0) || 0)
+    const targetDay =
+      raw.defaultDay && weekDays.includes(raw.defaultDay)
+        ? raw.defaultDay
+        : fallbackDay
+
+    if (existingRowKeys.has(rowKey) && defaultHours <= 0) {
+      skippedCount += 1
+      continue
+    }
+
+    upsertTimeEntry(user, {
+      weekStart,
+      projectId,
+      projectName,
+      taskId,
+      taskName,
+      workDate: targetDay,
+      hours: defaultHours,
+      billable: raw.billable !== undefined ? raw.billable : true,
+      note: '',
+      keepZeroRow: true,
+    })
+
+    existingRowKeys.add(rowKey)
+    importedCount += 1
+    if (projectId > 0 && defaultHours > 0) {
+      touchedProjectIds.add(projectId)
+    }
+  }
+
+  return {
+    importedCount,
+    skippedCount,
+    touchedProjectIds: Array.from(touchedProjectIds),
   }
 }
 
