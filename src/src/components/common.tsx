@@ -103,6 +103,7 @@ export function AppSelect({
   disabled?: boolean
   className?: string
 }) {
+  const selectedLabel = options.find((o) => o.value === value)?.label
   return (
     <Select.Root
       value={value}
@@ -110,9 +111,12 @@ export function AppSelect({
       disabled={disabled}
     >
       <Select.Trigger
-        className={`ts-input inline-flex items-center justify-between gap-2 text-left disabled:opacity-50 ${className}`}
+        title={selectedLabel || placeholder}
+        className={`ts-input flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden whitespace-nowrap text-left disabled:opacity-50 ${className}`}
       >
-        <Select.Value placeholder={placeholder} />
+        <span className="min-w-0 flex-1 truncate whitespace-nowrap">
+          <Select.Value placeholder={placeholder} />
+        </span>
         <Select.Icon className="shrink-0 text-text-3">
           <ChevronDown className="h-4 w-4" />
         </Select.Icon>

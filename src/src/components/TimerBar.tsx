@@ -286,8 +286,8 @@ export function TimerBar({
 
   return (
     <div className="ts-card">
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-center">
-        <div className="md:col-span-3">
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-start">
+        <div className="min-w-0 md:col-span-3">
           <AppSelect
             value={selectedProjectKey}
             onValueChange={setSelectedProjectKey}
@@ -306,7 +306,7 @@ export function TimerBar({
           ) : null}
         </div>
 
-        <div className="md:col-span-3">
+        <div className="min-w-0 md:col-span-3">
           <AppSelect
             value={selectedTaskKey}
             onValueChange={setSelectedTaskKey}
@@ -325,7 +325,7 @@ export function TimerBar({
           ) : null}
         </div>
 
-        <div className="md:col-span-3">
+        <div className="min-w-0 md:col-span-3">
           <input
             type="text"
             value={note}
