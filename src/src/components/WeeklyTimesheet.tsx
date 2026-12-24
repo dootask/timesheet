@@ -155,8 +155,16 @@ export function WeeklyTimesheet({
 
   const hasWeeklyOver = useMemo(() => {
     if (!data) return false
-    return data.totalHours > data.weeklyCapacity
+    return data.weeklyCapacity > 0 && data.totalHours > data.weeklyCapacity
   }, [data])
+
+  const overrideByDate = useMemo(() => {
+    const map = new Map<string, { kind: 'holiday' | 'workday'; name: string }>()
+    for (const ov of data?.calendarOverrides ?? []) {
+      map.set(ov.date, { kind: ov.kind, name: ov.name })
+    }
+    return map
+  }, [data?.calendarOverrides])
 
   async function saveCellHours(
     row: TimesheetRow,
@@ -552,7 +560,18 @@ export function WeeklyTimesheet({
             </div>
           </div>
           <div className="rounded-2xl bg-block p-3.5">
-            <div className="text-xs text-text-3">{t('capacityLabel')}</div>
+            <div className="flex items-center justify-between gap-1 text-xs text-text-3">
+              <span>{t('capacityLabel')}</span>
+              {data.holidayCount > 0 ? (
+                <span className="truncate rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-text">
+                  {t('capacityHolidayNote', { n: data.holidayCount })}
+                </span>
+              ) : data.makeupWorkdayCount > 0 ? (
+                <span className="truncate rounded-full bg-info-soft px-1.5 py-0.5 text-[10px] font-medium text-info-text">
+                  {t('capacityMakeupNote', { n: data.makeupWorkdayCount })}
+                </span>
+              ) : null}
+            </div>
             <div className="mt-1 text-lg font-bold tabular-nums text-foreground">
               {data.weeklyCapacity}
               <span className="ml-1 text-xs font-normal text-text-3">h</span>
@@ -619,14 +638,31 @@ export function WeeklyTimesheet({
                 </th>
                 {data.weekDays.map((ymd, idx) => {
                   const isToday = ymd === today
+                  const ov = overrideByDate.get(ymd)
                   return (
                     <th
                       key={ymd}
+                      title={ov?.name}
                       className={`w-[76px] px-1.5 py-3 text-center font-medium ${
                         isToday ? 'text-primary-text' : ''
                       }`}
                     >
-                      <div>{dayNames[idx]}</div>
+                      <div className="flex items-center justify-center gap-1">
+                        <span>{dayNames[idx]}</span>
+                        {ov ? (
+                          <span
+                            className={`rounded px-1 text-[10px] font-medium ${
+                              ov.kind === 'holiday'
+                                ? 'bg-warning-soft text-warning-text'
+                                : 'bg-info-soft text-info-text'
+                            }`}
+                          >
+                            {ov.kind === 'holiday'
+                              ? t('holidayShort')
+                              : t('workdayShort')}
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="mt-0.5 text-[11px] font-normal">
                         {formatShortDate(ymd)}
                       </div>
@@ -750,17 +786,33 @@ export function WeeklyTimesheet({
             {data.weekDays.map((ymd, idx) => {
               const active = ymd === mobileDay
               const dayTotal = data.dailyTotals[ymd] ?? 0
+              const ov = overrideByDate.get(ymd)
               return (
                 <button
                   key={ymd}
                   type="button"
                   onClick={() => setMobileDay(ymd)}
-                  className={`flex flex-col items-center rounded-xl py-2 text-xs transition-colors ${
+                  className={`relative flex flex-col items-center rounded-xl py-2 text-xs transition-colors ${
                     active
                       ? 'bg-brand text-white'
                       : 'bg-transparent text-text-2'
                   }`}
                 >
+                  {ov ? (
+                    <span
+                      className={`absolute right-1 top-0.5 text-[9px] font-semibold ${
+                        active
+                          ? 'text-white/90'
+                          : ov.kind === 'holiday'
+                            ? 'text-warning-text'
+                            : 'text-info-text'
+                      }`}
+                    >
+                      {ov.kind === 'holiday'
+                        ? t('holidayShort')
+                        : t('workdayShort')}
+                    </span>
+                  ) : null}
                   <span className="font-medium">{dayNames[idx]}</span>
                   <span className="mt-0.5 text-[10px] opacity-80">
                     {ymd.slice(8)}

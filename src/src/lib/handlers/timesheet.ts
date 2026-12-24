@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   badRequest,
+  forbidden,
   notFound,
   readJson,
   requireAdmin,
@@ -21,8 +22,10 @@ import {
   listDooTaskProjects,
   listDooTaskProjectTasks,
   listDooTaskRecentTasks,
+  listUserDepartments,
   notifyAdminsOnSubmit,
   notifyOwnerOnReview,
+  resolveSubmitterApprover,
   syncAdminBadges,
 } from '#/lib/dootask-server'
 import {
@@ -30,6 +33,12 @@ import {
   listProjectBudgets,
   upsertProjectBudget,
 } from '#/lib/repo/budgets'
+import {
+  deleteCalendarOverride,
+  importPreset2026Calendar,
+  listCalendarOverrides,
+  upsertCalendarOverride,
+} from '#/lib/repo/calendar'
 import {
   buildCsv,
   consumeShortDownload,
@@ -51,7 +60,9 @@ import {
   deleteTimesheetRow,
   getProjectReport,
   getRunningTimer,
+  getTimesheetById,
   getWorkloadReport,
+  hasAssignedApprovals,
   importTasksToWeek,
   listApprovals,
   reviewTimesheet,
@@ -61,8 +72,27 @@ import {
   upsertTimeEntry,
   withdrawTimesheet,
 } from '#/lib/repo/timesheet'
+import type { AuthUser, DepartmentLite } from '#/lib/types'
 
-const APP_VERSION = process.env.TIMESHEET_VERSION || '0.2.0'
+const APP_VERSION = process.env.TIMESHEET_VERSION || '0.3.0'
+
+async function resolveApproverContext(
+  auth: AuthUser,
+  token: string | null,
+): Promise<{
+  isApprover: boolean
+  managedDepartments: Array<DepartmentLite>
+}> {
+  const userDepts = await listUserDepartments(token)
+  const managedDepartments = userDepts.filter(
+    (d) => d.ownerUserId === auth.userid,
+  )
+  const isApprover =
+    auth.isAdmin ||
+    managedDepartments.length > 0 ||
+    hasAssignedApprovals(auth.userid)
+  return { isApprover, managedDepartments }
+}
 
 export async function handleHealth(): Promise<Response> {
   return Response.json({
@@ -82,11 +112,23 @@ export async function handleGetMe(request: Request): Promise<Response> {
     void ensureBot(token).catch(() => {})
   }
 
+  const { isApprover, managedDepartments } = await resolveApproverContext(
+    auth,
+    token,
+  )
+  const pendingApprovalsCount = auth.isAdmin
+    ? countPendingApprovals()
+    : isApprover
+      ? countPendingApprovals(auth.userid)
+      : 0
+
   return Response.json({
     user: auth,
     version: APP_VERSION,
     weeklyCapacity: getWeeklyCapacity(),
-    pendingApprovalsCount: auth.isAdmin ? countPendingApprovals() : 0,
+    isApprover,
+    managedDepartments,
+    pendingApprovalsCount,
     botReady: Boolean(getBotConfig().token),
   })
 }
@@ -294,13 +336,20 @@ export async function handleSubmitTimesheet(request: Request): Promise<Response>
   }
 
   try {
-    const { timesheet, totalHours } = submitTimesheet(auth, weekStart)
     const token = tokenFrom(request)
+    const resolvedApprover = await resolveSubmitterApprover(token, auth.userid)
+    const { timesheet, totalHours } = submitTimesheet(
+      auth,
+      weekStart,
+      resolvedApprover,
+    )
     void notifyAdminsOnSubmit({
       submitterId: auth.userid,
       submitterName: auth.nickname,
       weekStart: timesheet.weekStart,
       totalHours,
+      approverUserId: resolvedApprover.approverUserId,
+      departmentName: resolvedApprover.departmentName,
       operatorToken: token,
     }).catch(() => {})
 
@@ -331,23 +380,43 @@ export async function handleWithdrawTimesheet(request: Request): Promise<Respons
   }
 }
 
-// ==================== 审批中心（仅管理员） ====================
+// ==================== 审批中心（全局管理员 + 部门负责人） ====================
 
 export async function handleListApprovals(request: Request): Promise<Response> {
-  const auth = await requireAdmin(request)
+  const auth = await requireUser(request)
   if (auth instanceof Response) return auth
+
+  const token = tokenFrom(request)
+  const { isApprover } = await resolveApproverContext(auth, token)
+  if (!isApprover) return forbidden('仅管理员或部门负责人可查看审批列表')
 
   const url = new URL(request.url)
   const status = url.searchParams.get('status') || undefined
   const week = url.searchParams.get('week') || undefined
+  const scopeParam = url.searchParams.get('scope') || 'all'
   if (week && !isValidYmd(week)) {
     return badRequest('无效的 week 参数')
   }
 
-  const items = listApprovals({ status, weekStart: week })
+  const filterApproverId = auth.isAdmin
+    ? scopeParam === 'mine'
+      ? auth.userid
+      : undefined
+    : auth.userid
+
+  const items = listApprovals({
+    status,
+    weekStart: week,
+    approverUserId: filterApproverId,
+  })
+  const pendingCount = auth.isAdmin
+    ? countPendingApprovals()
+    : countPendingApprovals(auth.userid)
+
   return Response.json({
     items,
-    pendingCount: countPendingApprovals(),
+    pendingCount,
+    canViewAll: auth.isAdmin,
   })
 }
 
@@ -356,8 +425,19 @@ export async function handleReviewApproval(
   id: string,
   action: 'approve' | 'reject' | 'unlock',
 ): Promise<Response> {
-  const auth = await requireAdmin(request)
+  const auth = await requireUser(request)
   if (auth instanceof Response) return auth
+
+  const token = tokenFrom(request)
+  const { isApprover } = await resolveApproverContext(auth, token)
+  if (!isApprover) return forbidden('您无权执行审批操作')
+
+  const target = getTimesheetById(id)
+  if (!target) return notFound('周报记录不存在')
+
+  if (!auth.isAdmin && target.approverUserId !== auth.userid) {
+    return forbidden('您无权审批非本人直属负责成员的周报')
+  }
 
   const body =
     action === 'reject'
@@ -366,7 +446,6 @@ export async function handleReviewApproval(
 
   try {
     const updated = reviewTimesheet(id, auth, action, body?.reason)
-    const token = tokenFrom(request)
     void notifyOwnerOnReview({
       ownerId: updated.userid,
       reviewerName: auth.nickname,
@@ -378,7 +457,9 @@ export async function handleReviewApproval(
 
     return Response.json({
       timesheet: updated,
-      pendingCount: countPendingApprovals(),
+      pendingCount: auth.isAdmin
+        ? countPendingApprovals()
+        : countPendingApprovals(auth.userid),
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : '审批操作失败'
@@ -394,8 +475,12 @@ const batchApprovalSchema = z.object({
 })
 
 export async function handleBatchApprovals(request: Request): Promise<Response> {
-  const auth = await requireAdmin(request)
+  const auth = await requireUser(request)
   if (auth instanceof Response) return auth
+
+  const token = tokenFrom(request)
+  const { isApprover } = await resolveApproverContext(auth, token)
+  if (!isApprover) return forbidden('您无权执行批量审批操作')
 
   const body = await readJson(request)
   const parsed = batchApprovalSchema.safeParse(body)
@@ -407,7 +492,16 @@ export async function handleBatchApprovals(request: Request): Promise<Response> 
     return badRequest('批量驳回时必须填写驳回原因')
   }
 
-  const token = tokenFrom(request)
+  // 非全局管理员批量审批前先校验所有勾选周报均归属本人审批，防越权
+  if (!auth.isAdmin) {
+    for (const id of parsed.data.ids) {
+      const target = getTimesheetById(id)
+      if (target && target.approverUserId !== auth.userid) {
+        return forbidden('所选周报中包含非您直属负责审批的记录')
+      }
+    }
+  }
+
   let succeeded = 0
   const errors: Array<{ id: string; error: string }> = []
 
@@ -440,7 +534,9 @@ export async function handleBatchApprovals(request: Request): Promise<Response> 
     succeeded,
     failed: errors.length,
     errors,
-    pendingCount: countPendingApprovals(),
+    pendingCount: auth.isAdmin
+      ? countPendingApprovals()
+      : countPendingApprovals(auth.userid),
   })
 }
 
@@ -887,4 +983,78 @@ export async function handleDeleteBudget(
     return notFound('该项目尚未配置预算')
   }
   return Response.json({ deleted: true })
+}
+
+// ==================== v0.3.0 工作日历（法定节假日与调休） ====================
+
+export async function handleListCalendar(request: Request): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+
+  const url = new URL(request.url)
+  const yearRaw = url.searchParams.get('year')
+  const year = yearRaw ? Number.parseInt(yearRaw, 10) : undefined
+  if (yearRaw && (!Number.isInteger(year) || (year ?? 0) < 2000 || (year ?? 0) > 2100)) {
+    return badRequest('无效的年份参数 year')
+  }
+
+  return Response.json({
+    year: year ?? new Date().getFullYear(),
+    items: listCalendarOverrides(year),
+    canManage: auth.isAdmin,
+  })
+}
+
+const upsertCalendarSchema = z.object({
+  date: z.string().refine(isValidYmd, '无效的日期（需为 YYYY-MM-DD）'),
+  kind: z.enum(['holiday', 'workday']),
+  name: z.string().trim().max(80).optional().default(''),
+  hours: z.coerce.number().min(0).max(24).optional(),
+})
+
+export async function handleUpsertCalendar(request: Request): Promise<Response> {
+  const auth = await requireAdmin(request)
+  if (auth instanceof Response) return auth
+
+  const body = await readJson(request)
+  const parsed = upsertCalendarSchema.safeParse(body)
+  if (!parsed.success) {
+    return badRequest(parsed.error.issues[0]?.message || '日历参数无效')
+  }
+
+  try {
+    const item = upsertCalendarOverride({
+      ...parsed.data,
+      createdBy: auth.userid,
+    })
+    return Response.json({ item })
+  } catch (err) {
+    return badRequest(err instanceof Error ? err.message : '保存日历失败')
+  }
+}
+
+export async function handleDeleteCalendar(
+  request: Request,
+  date: string,
+): Promise<Response> {
+  const auth = await requireAdmin(request)
+  if (auth instanceof Response) return auth
+
+  if (!isValidYmd(date)) {
+    return badRequest('无效的日期参数')
+  }
+  const deleted = deleteCalendarOverride(date)
+  if (!deleted) return notFound('该日期无日历覆盖项')
+  return Response.json({ deleted: true })
+}
+
+export async function handlePresetCalendar(request: Request): Promise<Response> {
+  const auth = await requireAdmin(request)
+  if (auth instanceof Response) return auth
+
+  const result = importPreset2026Calendar(auth.userid)
+  return Response.json({
+    ...result,
+    items: listCalendarOverrides(2026),
+  })
 }

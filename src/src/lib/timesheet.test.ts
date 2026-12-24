@@ -6,6 +6,7 @@ import {
   secondsToBillableHours,
 } from '#/lib/dates'
 import { resetDbForTesting } from '#/lib/db'
+import { resolveDepartmentApprover } from '#/lib/departments'
 import {
   checkAndNotifyProjectBudget,
   setNotifySenderForTesting,
@@ -17,20 +18,26 @@ import {
   handleDeleteBudget,
   handleImportTasks,
   handleListApprovals,
+  handlePresetCalendar,
   handleReviewApproval,
   handleShortDownload,
   handleSignDownload,
   handleSubmitTimesheet,
   handleUpsertBudget,
+  handleUpsertCalendar,
   handleUpsertEntry,
   handleWithdrawTimesheet,
 } from '#/lib/handlers/timesheet'
-import { runReminderCheck } from '#/lib/reminder-job'
+import { runReminderCheck, scaleMinHoursForWeek } from '#/lib/reminder-job'
 import {
   classifyBudgetStatus,
   getProjectBudget,
   upsertProjectBudget,
 } from '#/lib/repo/budgets'
+import {
+  calculateEffectiveWeeklyCapacity,
+  upsertCalendarOverride,
+} from '#/lib/repo/calendar'
 import { saveReminderConfig } from '#/lib/repo/settings'
 import {
   buildSuggestedTasks,
@@ -731,5 +738,211 @@ describe('timesheet core logic', () => {
       }),
     )
     expect(fail101.status).toBe(400)
+  })
+
+  it('resolves department owner approver (member -> direct owner, owner -> parent owner, none -> fallback)', () => {
+    const allDepts = [
+      { id: 1, name: '研发中心', parentId: 0, ownerUserId: 10 },
+      { id: 2, name: '前端组', parentId: 1, ownerUserId: 20 },
+      { id: 3, name: '独立小组', parentId: 0, ownerUserId: 30 },
+    ]
+
+    // 1. 普通成员（userid=201）属于前端组 -> 直属审批人 20
+    const rMember = resolveDepartmentApprover({
+      submitterUserId: 201,
+      userDepartments: [allDepts[1]],
+      allDepartments: allDepts,
+    })
+    expect(rMember).toEqual({ approverUserId: 20, departmentName: '前端组' })
+
+    // 2. 前端组负责人（userid=20）本人提交 -> 向上查找上级部门研发中心负责人 10
+    const rOwner = resolveDepartmentApprover({
+      submitterUserId: 20,
+      userDepartments: [allDepts[1]],
+      allDepartments: allDepts,
+    })
+    expect(rOwner).toEqual({ approverUserId: 10, departmentName: '前端组' })
+
+    // 3. 顶级部门负责人（userid=30）无上级 -> 回退 null（由全局管理员审批）
+    const rTop = resolveDepartmentApprover({
+      submitterUserId: 30,
+      userDepartments: [allDepts[2]],
+      allDepartments: allDepts,
+    })
+    expect(rTop).toEqual({ approverUserId: null, departmentName: '独立小组' })
+
+    // 4. 无所属部门 -> 回退 null
+    const rNone = resolveDepartmentApprover({
+      submitterUserId: 201,
+      userDepartments: [],
+      allDepartments: allDepts,
+    })
+    expect(rNone).toEqual({ approverUserId: null, departmentName: '' })
+  })
+
+  it('enforces department approver RBAC and blocks unauthorized review with 403', async () => {
+    const DEPT_OWNER = {
+      userid: 301,
+      nickname: '李主管',
+      email: 'lead@test.local',
+      avatar: '',
+      identity: [],
+    }
+    const OTHER_OWNER = {
+      userid: 302,
+      nickname: '王主管',
+      email: 'other@test.local',
+      avatar: '',
+      identity: [],
+    }
+    setTokenVerifierForTesting(async (token) => {
+      if (token === 'tok-admin') return ADMIN_USER
+      if (token === 'tok-member') return MEMBER_USER
+      if (token === 'tok-lead') return DEPT_OWNER
+      if (token === 'tok-other') return OTHER_OWNER
+      return null
+    })
+
+    const weekStart = '2026-12-21'
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart,
+      projectId: 1001,
+      projectName: '研发项目',
+      taskId: 1,
+      taskName: '功能开发',
+      workDate: '2026-12-21',
+      hours: 8,
+    })
+    submitTimesheet(MEMBER_USER, weekStart, {
+      approverUserId: DEPT_OWNER.userid,
+      departmentName: '前端组',
+    })
+    const sheetId = `ts_${MEMBER_USER.userid}_${weekStart}`
+
+    // 未被指派且非管理员的王主管访问列表与审批均返回 403
+    const otherList = await handleListApprovals(
+      authRequest('http://localhost/apps/timesheet/api/approvals', {
+        token: 'tok-other',
+      }),
+    )
+    expect(otherList.status).toBe(403)
+
+    const otherApprove = await handleReviewApproval(
+      authRequest(`http://localhost/apps/timesheet/api/approvals/${sheetId}/approve`, {
+        method: 'POST',
+        token: 'tok-other',
+      }),
+      sheetId,
+      'approve',
+    )
+    expect(otherApprove.status).toBe(403)
+
+    // 被指派的李主管可查看列表并审批通过该直属周报
+    const leadList = await handleListApprovals(
+      authRequest('http://localhost/apps/timesheet/api/approvals', {
+        token: 'tok-lead',
+      }),
+    )
+    expect(leadList.status).toBe(200)
+    const leadData = (await leadList.json()) as {
+      items: Array<{ timesheet: { id: string; departmentName: string } }>
+    }
+    expect(leadData.items.length).toBe(1)
+    expect(leadData.items[0].timesheet.departmentName).toBe('前端组')
+
+    const leadApprove = await handleReviewApproval(
+      authRequest(`http://localhost/apps/timesheet/api/approvals/${sheetId}/approve`, {
+        method: 'POST',
+        token: 'tok-lead',
+      }),
+      sheetId,
+      'approve',
+    )
+    expect(leadApprove.status).toBe(200)
+  })
+
+  it('calibrates weekly capacity with holidays/makeup workdays and scales reminder threshold', async () => {
+    // 1. 纯函数测试：含 2 天节假日 -> 40h 折算为 24h
+    const cal2Holidays = calculateEffectiveWeeklyCapacity({
+      weekStart: '2026-01-01', // Mon 2025-12-29 ~ Sun 2026-01-04
+      baseWeeklyCapacity: 40,
+      overrides: [
+        { date: '2026-01-01', kind: 'holiday', name: '元旦', hours: 0, createdBy: 1, updatedAt: '' },
+        { date: '2026-01-02', kind: 'holiday', name: '元旦调休', hours: 0, createdBy: 1, updatedAt: '' },
+      ],
+    })
+    expect(cal2Holidays.effectiveWeeklyCapacity).toBe(24)
+    expect(cal2Holidays.holidayCount).toBe(2)
+
+    // 2. 含 2 天节假日 + 1 天周日补班 -> 40 - 16 + 8 = 32h
+    const calMixed = calculateEffectiveWeeklyCapacity({
+      weekStart: '2026-01-01',
+      baseWeeklyCapacity: 40,
+      overrides: [
+        { date: '2026-01-01', kind: 'holiday', name: '元旦', hours: 0, createdBy: 1, updatedAt: '' },
+        { date: '2026-01-02', kind: 'holiday', name: '元旦调休', hours: 0, createdBy: 1, updatedAt: '' },
+        { date: '2026-01-04', kind: 'workday', name: '元旦补班', hours: 8, createdBy: 1, updatedAt: '' },
+      ],
+    })
+    expect(calMixed.effectiveWeeklyCapacity).toBe(32)
+    expect(calMixed.holidayCount).toBe(2)
+    expect(calMixed.makeupWorkdayCount).toBe(1)
+
+    // 3. 漏填提醒阈值按比例折算：baseMin=32h，有效容量 24h / 40h -> 19.2h
+    expect(scaleMinHoursForWeek(32, 24, 40)).toBe(19.2)
+    expect(scaleMinHoursForWeek(32, 0, 40)).toBe(0)
+
+    // 4. 非管理员无法写日历（403），管理员可导入 2026 预置
+    const forbiddenCal = await handleUpsertCalendar(
+      authRequest('http://localhost/apps/timesheet/api/calendar', {
+        method: 'PUT',
+        token: 'tok-member',
+        body: { date: '2026-05-01', kind: 'holiday', name: '劳动节' },
+      }),
+    )
+    expect(forbiddenCal.status).toBe(403)
+
+    const presetRes = await handlePresetCalendar(
+      authRequest('http://localhost/apps/timesheet/api/calendar/preset', {
+        method: 'POST',
+        token: 'tok-admin',
+      }),
+    )
+    expect(presetRes.status).toBe(200)
+
+    // 5. 整周全休（2026-02-16 ~ 2026-02-20 春节 5 天全休）自动跳过漏填提醒 & 负荷不误报偏低
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart: '2026-02-16',
+      projectId: 1001,
+      projectName: '研发',
+      taskId: 1,
+      taskName: '值班',
+      workDate: '2026-02-16',
+      hours: 0,
+      keepZeroRow: true,
+    })
+    const wlHoliday = getWorkloadReport('2026-02-16')
+    expect(wlHoliday.capacity).toBe(0)
+    expect(wlHoliday.holidayCount).toBe(5)
+    expect(wlHoliday.members[0].workloadStatus).toBe('normal')
+
+    saveReminderConfig({
+      enabled: true,
+      dayOfWeek: 5,
+      time: '17:00',
+      minHours: 32,
+      lastSentWeek: null,
+    })
+    // 2026-02-20 是春节周五 17:00
+    const resHolidayWeek = await runReminderCheck(new Date(2026, 1, 20, 17, 0, 0))
+    expect(resHolidayWeek.due).toBe(false)
+    expect(resHolidayWeek.skippedReason).toBe('holiday_week')
+
+    // 6. 部分放假周（2026-12-21 周内放假 2 天 -> 有效容量 24h，阈值折算 19.2h）
+    upsertCalendarOverride({ date: '2026-12-24', kind: 'holiday', name: '假1', hours: 0 })
+    upsertCalendarOverride({ date: '2026-12-25', kind: 'holiday', name: '假2', hours: 0 })
+    const sheetCal = buildWeeklyTimesheetResponse(MEMBER_USER, '2026-12-21')
+    expect(sheetCal.weeklyCapacity).toBe(24)
+    expect(sheetCal.holidayCount).toBe(2)
   })
 })

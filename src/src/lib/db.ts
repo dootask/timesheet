@@ -99,7 +99,31 @@ function initSchema(db: Database.Database): void {
       updated_by INTEGER,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS work_calendar_overrides (
+      date TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      hours REAL NOT NULL DEFAULT 0,
+      created_by INTEGER,
+      updated_at TEXT NOT NULL
+    );
   `)
+
+  // v0.3.0 幂等迁移：为存量 timesheets 表补齐 approver_user_id 与 department_name 列
+  const tsCols = db
+    .prepare('PRAGMA table_info(timesheets)')
+    .all() as Array<{ name: string }>
+  const colNames = new Set(tsCols.map((c) => c.name))
+  if (!colNames.has('approver_user_id')) {
+    db.exec('ALTER TABLE timesheets ADD COLUMN approver_user_id INTEGER')
+  }
+  if (!colNames.has('department_name')) {
+    db.exec("ALTER TABLE timesheets ADD COLUMN department_name TEXT NOT NULL DEFAULT ''")
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_timesheets_approver_status ON timesheets(approver_user_id, status)',
+  )
 }
 
 /**

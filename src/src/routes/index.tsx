@@ -122,40 +122,44 @@ function TimesheetWorkspace() {
   }, [hostStatus, weekStart, loadSheet])
 
   const isAdmin = Boolean(me?.user.isAdmin)
+  const isApprover = Boolean(me?.isApprover || isAdmin)
 
   const tabs: Array<{
     key: TabKey
     label: string
     icon: typeof Clock
     badge?: number
-    adminOnly?: boolean
+    visible: boolean
   }> = [
-    { key: 'timesheet', label: t('tabTimesheet'), icon: Clock },
+    { key: 'timesheet', label: t('tabTimesheet'), icon: Clock, visible: true },
     {
       key: 'approvals',
       label: t('tabApprovals'),
       icon: CheckSquare,
       badge: pendingCount,
-      adminOnly: true,
+      visible: isApprover,
     },
-    { key: 'workload', label: t('tabWorkload'), icon: Users },
-    { key: 'reports', label: t('tabReports'), icon: BarChart3 },
+    { key: 'workload', label: t('tabWorkload'), icon: Users, visible: true },
+    { key: 'reports', label: t('tabReports'), icon: BarChart3, visible: true },
     {
       key: 'settings',
       label: t('tabSettings'),
       icon: Bell,
-      adminOnly: true,
+      visible: isAdmin,
     },
   ]
 
-  const visibleTabs = tabs.filter((tb) => !tb.adminOnly || isAdmin)
+  const visibleTabs = tabs.filter((tb) => tb.visible)
 
-  // 非管理员若停留在管理员 tab 则切回我的工时
+  // 无权限停留在受限 tab 时切回我的工时
   useEffect(() => {
-    if (me && !me.user.isAdmin && (activeTab === 'approvals' || activeTab === 'settings')) {
+    if (!me) return
+    if (activeTab === 'approvals' && !isApprover) {
+      setActiveTab('timesheet')
+    } else if (activeTab === 'settings' && !isAdmin) {
       setActiveTab('timesheet')
     }
-  }, [me, activeTab])
+  }, [me, isAdmin, isApprover, activeTab])
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-transparent">
@@ -251,8 +255,11 @@ function TimesheetWorkspace() {
             />
           ) : null}
 
-          {activeTab === 'approvals' && isAdmin ? (
-            <ApprovalsPanel onPendingCountChange={setPendingCount} />
+          {activeTab === 'approvals' && isApprover ? (
+            <ApprovalsPanel
+              isAdmin={isAdmin}
+              onPendingCountChange={setPendingCount}
+            />
           ) : null}
 
           {activeTab === 'workload' ? (

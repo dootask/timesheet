@@ -70,8 +70,36 @@ export interface TimesheetRecord {
   reviewerName: string | null
   reviewedAt: string | null
   rejectReason: string
+  approverUserId: number | null
+  departmentName: string
   createdAt: string
   updatedAt: string
+}
+
+export type CalendarOverrideKind = 'holiday' | 'workday'
+
+export interface WorkCalendarOverride {
+  date: string
+  kind: CalendarOverrideKind
+  name: string
+  hours: number
+  createdBy: number | null
+  updatedAt: string
+}
+
+export interface EffectiveWeekCapacity {
+  baseWeeklyCapacity: number
+  effectiveWeeklyCapacity: number
+  holidayCount: number
+  makeupWorkdayCount: number
+  overrides: Array<WorkCalendarOverride>
+}
+
+export interface DepartmentLite {
+  id: number
+  name: string
+  parentId: number
+  ownerUserId: number
 }
 
 export interface TimesheetRow {
@@ -96,6 +124,10 @@ export interface WeeklyTimesheetResponse {
   totalHours: number
   billableHours: number
   weeklyCapacity: number
+  baseWeeklyCapacity: number
+  holidayCount: number
+  makeupWorkdayCount: number
+  calendarOverrides: Array<WorkCalendarOverride>
   locked: boolean
 }
 

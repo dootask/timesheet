@@ -1,5 +1,6 @@
 import { getLocalDayAndTime, getWeekStart } from '#/lib/dates'
 import { buildOpenAppCard, notifyUser } from '#/lib/dootask-server'
+import { getEffectiveWeeklyCapacity } from '#/lib/repo/calendar'
 import { getReminderConfig, saveReminderConfig } from '#/lib/repo/settings'
 import { findMembersNeedingReminder } from '#/lib/repo/timesheet'
 
@@ -8,7 +9,20 @@ export interface ReminderRunResult {
   weekStart: string
   targeted: number
   sent: number
+  effectiveMinHours?: number
   skippedReason?: string
+}
+
+/** 按当周有效容量比例折算最低工时提醒阈值 */
+export function scaleMinHoursForWeek(
+  baseMinHours: number,
+  effectiveCapacity: number,
+  baseCapacity: number,
+): number {
+  if (effectiveCapacity <= 0 || baseCapacity <= 0) return 0
+  return (
+    Math.round(((baseMinHours * effectiveCapacity) / baseCapacity) * 100) / 100
+  )
 }
 
 /**
@@ -52,7 +66,26 @@ export async function runReminderCheck(
     }
   }
 
-  const members = findMembersNeedingReminder(weekStart, cfg.minHours)
+  // 整周全休（如春节长假 effectiveWeeklyCapacity === 0）自动跳过提醒
+  const cal = getEffectiveWeeklyCapacity(weekStart)
+  if (cal.effectiveWeeklyCapacity <= 0) {
+    return {
+      due: false,
+      weekStart,
+      targeted: 0,
+      sent: 0,
+      effectiveMinHours: 0,
+      skippedReason: 'holiday_week',
+    }
+  }
+
+  const effectiveMinHours = scaleMinHoursForWeek(
+    cfg.minHours,
+    cal.effectiveWeeklyCapacity,
+    cal.baseWeeklyCapacity,
+  )
+
+  const members = findMembersNeedingReminder(weekStart, effectiveMinHours)
   let sent = 0
 
   for (const m of members) {
@@ -63,7 +96,7 @@ export async function runReminderCheck(
           ? `本周工时已被驳回（当前 ${m.loggedHours} 小时）`
           : m.status === 'draft'
             ? `本周工时仍为草稿（当前 ${m.loggedHours} 小时）`
-            : `本周已填 ${m.loggedHours} 小时，低于提醒阈值 ${cfg.minHours} 小时`
+            : `本周已填 ${m.loggedHours} 小时，低于提醒阈值 ${effectiveMinHours} 小时`
 
     const text = [
       `**【工时提醒】请及时填报并提交本周工时**`,
@@ -90,6 +123,7 @@ export async function runReminderCheck(
     weekStart,
     targeted: members.length,
     sent,
+    effectiveMinHours,
   }
 }
 

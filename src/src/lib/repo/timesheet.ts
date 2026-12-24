@@ -14,7 +14,7 @@ import {
   getProjectAllTimeHoursMap,
   listProjectBudgets,
 } from '#/lib/repo/budgets'
-import { getWeeklyCapacity } from '#/lib/repo/settings'
+import { getEffectiveWeeklyCapacity } from '#/lib/repo/calendar'
 import type {
   ApprovalItem,
   AuthUser,
@@ -43,6 +43,8 @@ interface DbTimesheetRow {
   reviewer_name: string | null
   reviewed_at: string | null
   reject_reason: string
+  approver_user_id?: number | null
+  department_name?: string | null
   created_at: string
   updated_at: string
 }
@@ -88,6 +90,11 @@ function mapTimesheet(r: DbTimesheetRow): TimesheetRecord {
     reviewerName: r.reviewer_name,
     reviewedAt: r.reviewed_at,
     rejectReason: r.reject_reason || '',
+    approverUserId:
+      r.approver_user_id !== null && r.approver_user_id !== undefined
+        ? Number(r.approver_user_id)
+        : null,
+    departmentName: r.department_name || '',
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
@@ -219,7 +226,7 @@ export function buildWeeklyTimesheetResponse(
   const weekDays = getWeekDays(weekStart)
   const timesheet = ensureTimesheet(user, weekStart)
   const entries = listEntriesForTimesheet(timesheet.id)
-  const weeklyCapacity = getWeeklyCapacity()
+  const cal = getEffectiveWeeklyCapacity(weekStart)
 
   const dailyTotals: Record<string, number> = {}
   for (const d of weekDays) dailyTotals[d] = 0
@@ -271,7 +278,11 @@ export function buildWeeklyTimesheetResponse(
     dailyTotals,
     totalHours,
     billableHours,
-    weeklyCapacity,
+    weeklyCapacity: cal.effectiveWeeklyCapacity,
+    baseWeeklyCapacity: cal.baseWeeklyCapacity,
+    holidayCount: cal.holidayCount,
+    makeupWorkdayCount: cal.makeupWorkdayCount,
+    calendarOverrides: cal.overrides,
     locked: isTimesheetLocked(timesheet.status),
   }
 }
@@ -699,6 +710,7 @@ export function cancelRunningTimer(userid: number): boolean {
 export function submitTimesheet(
   user: Pick<AuthUser, 'userid' | 'nickname' | 'avatar'>,
   weekInput: string,
+  approverMeta?: { approverUserId?: number | null; departmentName?: string },
 ): { timesheet: TimesheetRecord; totalHours: number } {
   const db = getDb()
   const weekStart = getWeekStart(weekInput)
@@ -718,15 +730,23 @@ export function submitTimesheet(
     throw new Error('本周尚未填写有效工时（总工时需大于 0 小时）')
   }
 
+  const approverUserId =
+    approverMeta?.approverUserId && approverMeta.approverUserId > 0
+      ? approverMeta.approverUserId
+      : null
+  const departmentName = (approverMeta?.departmentName ?? '').trim()
+
   const nowIso = new Date().toISOString()
   db.prepare(`
     UPDATE timesheets
     SET status = 'submitted',
         submitted_at = ?,
         reject_reason = '',
+        approver_user_id = ?,
+        department_name = ?,
         updated_at = ?
     WHERE id = ?
-  `).run(nowIso, nowIso, sheet.id)
+  `).run(nowIso, approverUserId, departmentName, nowIso, sheet.id)
 
   return {
     timesheet: getTimesheetById(sheet.id)!,
@@ -757,17 +777,51 @@ export function withdrawTimesheet(
   return getTimesheetById(sheet.id)!
 }
 
-export function countPendingApprovals(): number {
+export function countPendingApprovals(approverUserId?: number): number {
+  const db = getDb()
+  const row = (
+    approverUserId && approverUserId > 0
+      ? db
+          .prepare(
+            "SELECT COUNT(*) AS cnt FROM timesheets WHERE status = 'submitted' AND approver_user_id = ?",
+          )
+          .get(approverUserId)
+      : db
+          .prepare(
+            "SELECT COUNT(*) AS cnt FROM timesheets WHERE status = 'submitted'",
+          )
+          .get()
+  ) as { cnt: number }
+  return Number(row.cnt) || 0
+}
+
+export function hasAssignedApprovals(userid: number): boolean {
+  if (!Number.isInteger(userid) || userid <= 0) return false
   const db = getDb()
   const row = db
-    .prepare("SELECT COUNT(*) AS cnt FROM timesheets WHERE status = 'submitted'")
-    .get() as { cnt: number }
-  return Number(row.cnt) || 0
+    .prepare(
+      'SELECT COUNT(*) AS cnt FROM timesheets WHERE approver_user_id = ?',
+    )
+    .get(userid) as { cnt: number }
+  return (Number(row.cnt) || 0) > 0
+}
+
+export function listDistinctApproverIds(): Array<number> {
+  const db = getDb()
+  const rows = db
+    .prepare(
+      'SELECT DISTINCT approver_user_id FROM timesheets WHERE approver_user_id IS NOT NULL AND approver_user_id > 0',
+    )
+    .all() as Array<{ approver_user_id: number }>
+  return rows
+    .map((r) => Number(r.approver_user_id))
+    .filter((id) => Number.isInteger(id) && id > 0)
 }
 
 export function listApprovals(filters?: {
   status?: string
   weekStart?: string
+  approverUserId?: number
 }): Array<ApprovalItem> {
   const db = getDb()
   const clauses: Array<string> = []
@@ -786,6 +840,11 @@ export function listApprovals(filters?: {
     params.push(getWeekStart(filters.weekStart))
   }
 
+  if (filters?.approverUserId && filters.approverUserId > 0) {
+    clauses.push('approver_user_id = ?')
+    params.push(filters.approverUserId)
+  }
+
   const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
   const sheets = db
     .prepare(
@@ -793,10 +852,10 @@ export function listApprovals(filters?: {
     )
     .all(...params) as Array<DbTimesheetRow>
 
-  const weeklyCapacity = getWeeklyCapacity()
-
   return sheets.map((row) => {
     const ts = mapTimesheet(row)
+    const weeklyCapacity = getEffectiveWeeklyCapacity(ts.weekStart)
+      .effectiveWeeklyCapacity
     const entries = listEntriesForTimesheet(ts.id)
     const weekDays = getWeekDays(ts.weekStart)
     const dailyTotals: Record<string, number> = {}
@@ -928,6 +987,9 @@ export function getWorkloadReport(
   weekStart: string
   weekEnd: string
   capacity: number
+  baseCapacity: number
+  holidayCount: number
+  makeupWorkdayCount: number
   members: Array<MemberWorkload>
   summary: {
     memberCount: number
@@ -941,7 +1003,8 @@ export function getWorkloadReport(
   const db = getDb()
   const weekStart = getWeekStart(weekInput)
   const weekEnd = getWeekEnd(weekStart)
-  const capacity = getWeeklyCapacity()
+  const cal = getEffectiveWeeklyCapacity(weekStart)
+  const capacity = cal.effectiveWeeklyCapacity
 
   const sheets = (
     onlyUserId
@@ -982,8 +1045,11 @@ export function getWorkloadReport(
       projMap.set(pk, cur)
     }
 
+    // 若整周全休（capacity === 0），不误报超载或偏低
     const utilizationPct =
       capacity > 0 ? Math.round((totalHours / capacity) * 1000) / 10 : 0
+    const workloadStatus: WorkloadStatus =
+      capacity <= 0 ? 'normal' : classifyWorkload(utilizationPct)
 
     return {
       userid: ts.userid,
@@ -995,7 +1061,7 @@ export function getWorkloadReport(
       billableHours,
       capacity,
       utilizationPct,
-      workloadStatus: classifyWorkload(utilizationPct),
+      workloadStatus,
       projects: Array.from(projMap.values()).sort((a, b) => b.hours - a.hours),
     }
   })
@@ -1017,6 +1083,9 @@ export function getWorkloadReport(
     weekStart,
     weekEnd,
     capacity,
+    baseCapacity: cal.baseWeeklyCapacity,
+    holidayCount: cal.holidayCount,
+    makeupWorkdayCount: cal.makeupWorkdayCount,
     members,
     summary: {
       memberCount: members.length,

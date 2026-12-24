@@ -1,10 +1,10 @@
 # Timesheet & Workload (DooTask Plugin)
 
-Team time tracking, smart DooTask task import, weekly timesheet approvals, workload utilization dashboard, project budget redline alerts, cost/revenue rate accounting, and automated missing-timesheet reminders for DooTask.
+Team time tracking, smart DooTask task import, organization-aware weekly approvals, statutory holiday capacity calibration, workload utilization dashboard, project budget redline alerts, and automated missing-timesheet reminders for DooTask.
 
-## Features (v0.2.0)
+## Features (v0.3.0)
 - **Live Timer Bar**: Select DooTask projects and tasks (or manual task names), toggle billable status, and persist running timers server-side.
-- **Weekly Timesheet Grid & Smart Task Import**: Natural Monday–Sunday week view with quick daily hour entry, notes, billable flags, one-click smart import from DooTask active/recent tasks, copy-previous-week structure, and approval workflow (`draft` → `submitted` → `approved` / `rejected`).
-- **Approvals Center**: Administrators review, approve, reject (with required reason), unlock, or batch-approve team timesheets with real-time menu badge counts.
-- **Workload, Project Reports & Budget Redlines**: Weekly member utilization dashboard and cross-project man-day / billable reports with project hour budgets, cost & billable rates, proactive deduplicated Bot alerts at warning/exceeded thresholds, and 60-second short-link CSV exports.
-- **Bot Notifications & Scheduled Reminders**: Automatic DooTask bot notifications for submissions/reviews/budget alerts and configurable weekly missing-timesheet cron reminders.
+- **Weekly Timesheet Grid & Smart Task Import**: Natural Monday–Sunday week view with quick daily hour entry, notes, billable flags, one-click smart import from DooTask active/recent tasks, copy-previous-week structure, holiday/makeup day badges, and approval workflow (`draft` → `submitted` → `approved` / `rejected`).
+- **Organization-Aware Approvals Center**: Automatically routes member submissions to their direct DooTask department owner (escalating to parent department owner if the submitter is a department owner, or falling back to global admins), unlocks the Approvals tab for department owners with strict RBAC and per-approver menu badge counts.
+- **Statutory Holiday & Makeup Workday Calibration**: Configure holidays (0h) and makeup workdays (8h) or import the 2026 preset in Settings; automatically calibrates weekly capacity, workload utilization, and proportional reminder thresholds (skipping full-week holidays).
+- **Workload, Project Reports & Budget Redlines**: Weekly member utilization dashboard and cross-project man-day / billable reports with project hour budgets, cost & billable rates, proactive deduplicated Bot alerts, and 60-second short-link CSV exports.

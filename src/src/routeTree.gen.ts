@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiApprovalsRouteImport } from './routes/api/approvals'
 import { Route as ApiBudgetsRouteImport } from './routes/api/budgets'
+import { Route as ApiCalendarRouteImport } from './routes/api/calendar'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
@@ -19,6 +20,8 @@ import { Route as ApiTimerRouteImport } from './routes/api/timer'
 import { Route as ApiTimesheetRouteImport } from './routes/api/timesheet'
 import { Route as ApiApprovalsBatchRouteImport } from './routes/api/approvals.batch'
 import { Route as ApiBudgetsProjectIdRouteImport } from './routes/api/budgets.$projectId'
+import { Route as ApiCalendarDateRouteImport } from './routes/api/calendar.$date'
+import { Route as ApiCalendarPresetRouteImport } from './routes/api/calendar.preset'
 import { Route as ApiDownloadsTokenRouteImport } from './routes/api/downloads.$token'
 import { Route as ApiDownloadsSignRouteImport } from './routes/api/downloads.sign'
 import { Route as ApiReportsProjectsRouteImport } from './routes/api/reports.projects'
@@ -55,6 +58,11 @@ const ApiBudgetsRoute = ApiBudgetsRouteImport.update({
   path: '/api/budgets',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCalendarRoute = ApiCalendarRouteImport.update({
+  id: '/api/calendar',
+  path: '/api/calendar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -89,6 +97,16 @@ const ApiBudgetsProjectIdRoute = ApiBudgetsProjectIdRouteImport.update({
   id: '/$projectId',
   path: '/$projectId',
   getParentRoute: () => ApiBudgetsRoute,
+} as any)
+const ApiCalendarDateRoute = ApiCalendarDateRouteImport.update({
+  id: '/$date',
+  path: '/$date',
+  getParentRoute: () => ApiCalendarRoute,
+} as any)
+const ApiCalendarPresetRoute = ApiCalendarPresetRouteImport.update({
+  id: '/preset',
+  path: '/preset',
+  getParentRoute: () => ApiCalendarRoute,
 } as any)
 const ApiDownloadsTokenRoute = ApiDownloadsTokenRouteImport.update({
   id: '/api/downloads/$token',
@@ -198,6 +216,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/approvals': typeof ApiApprovalsRouteWithChildren
   '/api/budgets': typeof ApiBudgetsRouteWithChildren
+  '/api/calendar': typeof ApiCalendarRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
@@ -205,6 +224,8 @@ export interface FileRoutesByFullPath {
   '/api/timesheet': typeof ApiTimesheetRouteWithChildren
   '/api/approvals/batch': typeof ApiApprovalsBatchRoute
   '/api/budgets/$projectId': typeof ApiBudgetsProjectIdRoute
+  '/api/calendar/$date': typeof ApiCalendarDateRoute
+  '/api/calendar/preset': typeof ApiCalendarPresetRoute
   '/api/downloads/$token': typeof ApiDownloadsTokenRoute
   '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/reports/projects': typeof ApiReportsProjectsRoute
@@ -230,6 +251,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/approvals': typeof ApiApprovalsRouteWithChildren
   '/api/budgets': typeof ApiBudgetsRouteWithChildren
+  '/api/calendar': typeof ApiCalendarRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
@@ -237,6 +259,8 @@ export interface FileRoutesByTo {
   '/api/timesheet': typeof ApiTimesheetRouteWithChildren
   '/api/approvals/batch': typeof ApiApprovalsBatchRoute
   '/api/budgets/$projectId': typeof ApiBudgetsProjectIdRoute
+  '/api/calendar/$date': typeof ApiCalendarDateRoute
+  '/api/calendar/preset': typeof ApiCalendarPresetRoute
   '/api/downloads/$token': typeof ApiDownloadsTokenRoute
   '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/reports/projects': typeof ApiReportsProjectsRoute
@@ -263,6 +287,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/approvals': typeof ApiApprovalsRouteWithChildren
   '/api/budgets': typeof ApiBudgetsRouteWithChildren
+  '/api/calendar': typeof ApiCalendarRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
@@ -270,6 +295,8 @@ export interface FileRoutesById {
   '/api/timesheet': typeof ApiTimesheetRouteWithChildren
   '/api/approvals/batch': typeof ApiApprovalsBatchRoute
   '/api/budgets/$projectId': typeof ApiBudgetsProjectIdRoute
+  '/api/calendar/$date': typeof ApiCalendarDateRoute
+  '/api/calendar/preset': typeof ApiCalendarPresetRoute
   '/api/downloads/$token': typeof ApiDownloadsTokenRoute
   '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/reports/projects': typeof ApiReportsProjectsRoute
@@ -297,6 +324,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/approvals'
     | '/api/budgets'
+    | '/api/calendar'
     | '/api/health'
     | '/api/me'
     | '/api/projects'
@@ -304,6 +332,8 @@ export interface FileRouteTypes {
     | '/api/timesheet'
     | '/api/approvals/batch'
     | '/api/budgets/$projectId'
+    | '/api/calendar/$date'
+    | '/api/calendar/preset'
     | '/api/downloads/$token'
     | '/api/downloads/sign'
     | '/api/reports/projects'
@@ -329,6 +359,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/approvals'
     | '/api/budgets'
+    | '/api/calendar'
     | '/api/health'
     | '/api/me'
     | '/api/projects'
@@ -336,6 +367,8 @@ export interface FileRouteTypes {
     | '/api/timesheet'
     | '/api/approvals/batch'
     | '/api/budgets/$projectId'
+    | '/api/calendar/$date'
+    | '/api/calendar/preset'
     | '/api/downloads/$token'
     | '/api/downloads/sign'
     | '/api/reports/projects'
@@ -361,6 +394,7 @@ export interface FileRouteTypes {
     | '/'
     | '/api/approvals'
     | '/api/budgets'
+    | '/api/calendar'
     | '/api/health'
     | '/api/me'
     | '/api/projects'
@@ -368,6 +402,8 @@ export interface FileRouteTypes {
     | '/api/timesheet'
     | '/api/approvals/batch'
     | '/api/budgets/$projectId'
+    | '/api/calendar/$date'
+    | '/api/calendar/preset'
     | '/api/downloads/$token'
     | '/api/downloads/sign'
     | '/api/reports/projects'
@@ -394,6 +430,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiApprovalsRoute: typeof ApiApprovalsRouteWithChildren
   ApiBudgetsRoute: typeof ApiBudgetsRouteWithChildren
+  ApiCalendarRoute: typeof ApiCalendarRouteWithChildren
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMeRoute: typeof ApiMeRoute
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
@@ -427,6 +464,13 @@ declare module '@tanstack/react-router' {
       path: '/api/budgets'
       fullPath: '/api/budgets'
       preLoaderRoute: typeof ApiBudgetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/calendar': {
+      id: '/api/calendar'
+      path: '/api/calendar'
+      fullPath: '/api/calendar'
+      preLoaderRoute: typeof ApiCalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/health': {
@@ -477,6 +521,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/budgets/$projectId'
       preLoaderRoute: typeof ApiBudgetsProjectIdRouteImport
       parentRoute: typeof ApiBudgetsRoute
+    }
+    '/api/calendar/$date': {
+      id: '/api/calendar/$date'
+      path: '/$date'
+      fullPath: '/api/calendar/$date'
+      preLoaderRoute: typeof ApiCalendarDateRouteImport
+      parentRoute: typeof ApiCalendarRoute
+    }
+    '/api/calendar/preset': {
+      id: '/api/calendar/preset'
+      path: '/preset'
+      fullPath: '/api/calendar/preset'
+      preLoaderRoute: typeof ApiCalendarPresetRouteImport
+      parentRoute: typeof ApiCalendarRoute
     }
     '/api/downloads/$token': {
       id: '/api/downloads/$token'
@@ -651,6 +709,20 @@ const ApiBudgetsRouteWithChildren = ApiBudgetsRoute._addFileChildren(
   ApiBudgetsRouteChildren,
 )
 
+interface ApiCalendarRouteChildren {
+  ApiCalendarDateRoute: typeof ApiCalendarDateRoute
+  ApiCalendarPresetRoute: typeof ApiCalendarPresetRoute
+}
+
+const ApiCalendarRouteChildren: ApiCalendarRouteChildren = {
+  ApiCalendarDateRoute: ApiCalendarDateRoute,
+  ApiCalendarPresetRoute: ApiCalendarPresetRoute,
+}
+
+const ApiCalendarRouteWithChildren = ApiCalendarRoute._addFileChildren(
+  ApiCalendarRouteChildren,
+)
+
 interface ApiProjectsRouteChildren {
   ApiProjectsProjectIdTasksRoute: typeof ApiProjectsProjectIdTasksRoute
 }
@@ -718,6 +790,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiApprovalsRoute: ApiApprovalsRouteWithChildren,
   ApiBudgetsRoute: ApiBudgetsRouteWithChildren,
+  ApiCalendarRoute: ApiCalendarRouteWithChildren,
   ApiHealthRoute: ApiHealthRoute,
   ApiMeRoute: ApiMeRoute,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,

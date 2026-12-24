@@ -19,14 +19,17 @@ import { useLocale } from '#/lib/i18n'
 import type { ApprovalItem } from '#/lib/types'
 
 export function ApprovalsPanel({
+  isAdmin,
   initialWeek,
   onPendingCountChange,
 }: {
+  isAdmin: boolean
   initialWeek?: string
   onPendingCountChange: (count: number) => void
 }) {
   const { t } = useLocale()
   const [statusFilter, setStatusFilter] = useState<string>('submitted')
+  const [scope, setScope] = useState<'all' | 'mine'>('all')
   const [items, setItems] = useState<Array<ApprovalItem>>([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -47,6 +50,7 @@ export function ApprovalsPanel({
       const res = await api.listApprovals({
         status: statusFilter,
         week: initialWeek,
+        scope: isAdmin ? scope : 'mine',
       })
       setItems(res.items)
       onPendingCountChange(res.pendingCount)
@@ -66,7 +70,7 @@ export function ApprovalsPanel({
 
   useEffect(() => {
     void load()
-  }, [statusFilter, initialWeek])
+  }, [statusFilter, scope, isAdmin, initialWeek])
 
   const pendingItems = items.filter((x) => x.timesheet.status === 'submitted')
 
@@ -212,6 +216,33 @@ export function ApprovalsPanel({
               {ft.label}
             </button>
           ))}
+
+          {isAdmin ? (
+            <div className="ml-1 inline-flex items-center rounded-full bg-fill p-0.5">
+              <button
+                type="button"
+                onClick={() => setScope('all')}
+                className={`h-7 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                  scope === 'all'
+                    ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
+                    : 'text-text-2'
+                }`}
+              >
+                {t('approvalScopeAll')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('mine')}
+                className={`h-7 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                  scope === 'mine'
+                    ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
+                    : 'text-text-2'
+                }`}
+              >
+                {t('approvalScopeMine')}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {pendingItems.length > 0 ? (
@@ -309,6 +340,11 @@ export function ApprovalsPanel({
                   <span className="rounded-lg bg-fill px-2 py-0.5 text-xs text-text-2">
                     {ts.weekStart}
                   </span>
+                  {ts.departmentName ? (
+                    <span className="hidden rounded-lg bg-fill px-2 py-0.5 text-xs text-text-2 sm:inline-block">
+                      {ts.departmentName}
+                    </span>
+                  ) : null}
                   <TimesheetStatusBadge status={ts.status} />
                 </div>
 

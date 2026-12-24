@@ -44,6 +44,9 @@ export function WorkloadPanel({
     weekStart: string
     weekEnd: string
     capacity: number
+    baseCapacity: number
+    holidayCount: number
+    makeupWorkdayCount: number
     scope: 'team' | 'self'
     members: Array<MemberWorkload>
     summary: {
@@ -96,33 +99,47 @@ export function WorkloadPanel({
     <div className="space-y-3">
       {/* 顶部周切换与导出 */}
       <div className="ts-card flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center rounded-xl bg-fill p-0.5">
-          <button
-            type="button"
-            onClick={() => onWeekChange(addDaysYmd(weekStart, -7))}
-            aria-label={t('prevWeek')}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onWeekChange(getWeekStart(todayYmd()))}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground ts-hover-fill"
-          >
-            <Calendar className="h-3.5 w-3.5 text-primary-text" />
-            <span>
-              {report ? `${report.weekStart} ~ ${report.weekEnd}` : weekStart}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-xl bg-fill p-0.5">
+            <button
+              type="button"
+              onClick={() => onWeekChange(addDaysYmd(weekStart, -7))}
+              aria-label={t('prevWeek')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onWeekChange(getWeekStart(todayYmd()))}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground ts-hover-fill"
+            >
+              <Calendar className="h-3.5 w-3.5 text-primary-text" />
+              <span>
+                {report ? `${report.weekStart} ~ ${report.weekEnd}` : weekStart}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onWeekChange(addDaysYmd(weekStart, 7))}
+              aria-label={t('nextWeek')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          {report && (report.holidayCount > 0 || report.makeupWorkdayCount > 0) ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning-text">
+              {t('capacityLabel')} {report.capacity}h
+              {report.holidayCount > 0
+                ? ` · ${t('capacityHolidayNote', { n: report.holidayCount })}`
+                : ''}
+              {report.makeupWorkdayCount > 0
+                ? ` · ${t('capacityMakeupNote', { n: report.makeupWorkdayCount })}`
+                : ''}
             </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onWeekChange(addDaysYmd(weekStart, 7))}
-            aria-label={t('nextWeek')}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+          ) : null}
         </div>
 
         <button

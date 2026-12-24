@@ -2,6 +2,8 @@ import { getAppTokenSafe } from '#/lib/dootask'
 import type {
   ApprovalItem,
   AuthUser,
+  CalendarOverrideKind,
+  DepartmentLite,
   DooTaskProjectLite,
   DooTaskTaskLite,
   MemberWorkload,
@@ -13,6 +15,7 @@ import type {
   TimeEntry,
   TimesheetRecord,
   WeeklyTimesheetResponse,
+  WorkCalendarOverride,
 } from '#/lib/types'
 
 const BASE = '/apps/timesheet/api'
@@ -62,6 +65,8 @@ export interface MeResponse {
   user: AuthUser
   version: string
   weeklyCapacity: number
+  isApprover: boolean
+  managedDepartments: Array<DepartmentLite>
   pendingApprovalsCount: number
   botReady: boolean
 }
@@ -190,14 +195,21 @@ export const api = {
     ),
 
   // Approvals
-  listApprovals: (params?: { status?: string; week?: string }) => {
+  listApprovals: (params?: {
+    status?: string
+    week?: string
+    scope?: 'all' | 'mine'
+  }) => {
     const qs = new URLSearchParams()
     if (params?.status && params.status !== 'all') qs.set('status', params.status)
     if (params?.week) qs.set('week', params.week)
+    if (params?.scope && params.scope !== 'all') qs.set('scope', params.scope)
     const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request<{ items: Array<ApprovalItem>; pendingCount: number }>(
-      `/approvals${suffix}`,
-    )
+    return request<{
+      items: Array<ApprovalItem>
+      pendingCount: number
+      canViewAll: boolean
+    }>(`/approvals${suffix}`)
   },
   approveTimesheet: (id: string) =>
     request<{ timesheet: TimesheetRecord; pendingCount: number }>(
@@ -231,6 +243,9 @@ export const api = {
       weekStart: string
       weekEnd: string
       capacity: number
+      baseCapacity: number
+      holidayCount: number
+      makeupWorkdayCount: number
       scope: 'team' | 'self'
       members: Array<MemberWorkload>
       summary: {
@@ -303,4 +318,32 @@ export const api = {
     request<{ sent: boolean; botReady: boolean }>('/settings/reminder/test', {
       method: 'POST',
     }),
+
+  // Work calendar overrides (holidays & makeup workdays)
+  listCalendar: (year?: number) =>
+    request<{
+      year: number
+      items: Array<WorkCalendarOverride>
+      canManage: boolean
+    }>(year ? `/calendar?year=${year}` : '/calendar'),
+  saveCalendarOverride: (payload: {
+    date: string
+    kind: CalendarOverrideKind
+    name?: string
+    hours?: number
+  }) =>
+    request<{ item: WorkCalendarOverride }>('/calendar', {
+      method: 'PUT',
+      json: payload,
+    }),
+  deleteCalendarOverride: (date: string) =>
+    request<{ deleted: boolean }>(`/calendar/${encodeURIComponent(date)}`, {
+      method: 'DELETE',
+    }),
+  importPreset2026Calendar: () =>
+    request<{
+      inserted: number
+      total: number
+      items: Array<WorkCalendarOverride>
+    }>('/calendar/preset', { method: 'POST' }),
 }

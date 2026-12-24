@@ -1,3 +1,4 @@
+import { resolveDepartmentApprover } from '#/lib/departments'
 import {
   evaluateBudgetAlert,
   markBudgetAlertSent,
@@ -7,9 +8,13 @@ import {
   getKnownAdminIds,
   setBotConfig,
 } from '#/lib/repo/settings'
-import { countPendingApprovals } from '#/lib/repo/timesheet'
+import {
+  countPendingApprovals,
+  listDistinctApproverIds,
+} from '#/lib/repo/timesheet'
 import type { RawDooTaskTask } from '#/lib/repo/timesheet'
 import type {
+  DepartmentLite,
   DooTaskProjectLite,
   DooTaskTaskLite,
   UserLite,
@@ -480,58 +485,221 @@ export function resolveAdminUserIds(): Array<number> {
   return getKnownAdminIds()
 }
 
-/** 同步所有管理员菜单角标（badge_clear_on_open: false，推送待审批周报数量） */
-export async function syncAdminBadges(): Promise<void> {
+/** 获取当前用户所属部门列表（带 /api/ 前缀） */
+export async function listUserDepartments(
+  token: string | null,
+): Promise<Array<DepartmentLite>> {
+  if (!token) return []
+  try {
+    const client = await makeClient(token)
+    if (!client) return []
+    const res = await client.get<
+      | Array<{ id?: number; name?: string; parent_id?: number; owner_userid?: number }>
+      | { data?: Array<{ id?: number; name?: string; parent_id?: number; owner_userid?: number }> }
+    >('/api/users/info/departments')
+    const raw = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.data)
+        ? res.data
+        : []
+    return raw
+      .filter((d) => Number(d.id) > 0)
+      .map((d) => ({
+        id: Number(d.id),
+        name: String(d.name || '').trim(),
+        parentId: Number(d.parent_id) || 0,
+        ownerUserId: Number(d.owner_userid) || 0,
+      }))
+  } catch (e) {
+    console.error('[timesheet] listUserDepartments failed:', (e as Error).message)
+    return []
+  }
+}
+
+/** 获取通讯录部门树（带 /api/ 前缀，扁平化兼容 children 结构） */
+export async function listContactsDepartments(
+  token: string | null,
+): Promise<Array<DepartmentLite>> {
+  if (!token) return []
+  try {
+    const client = await makeClient(token)
+    if (!client) return []
+    type RawDept = {
+      id?: number
+      name?: string
+      parent_id?: number
+      owner_userid?: number
+      children?: Array<RawDept>
+    }
+    const res = await client.get<{
+      departments?: Array<RawDept>
+      data?: { departments?: Array<RawDept> } | Array<RawDept>
+    }>('/api/contacts/departments')
+
+    const roots: Array<RawDept> = Array.isArray(res?.departments)
+      ? res.departments
+      : Array.isArray((res?.data as { departments?: Array<RawDept> } | undefined)?.departments)
+        ? (res.data as { departments: Array<RawDept> }).departments
+        : Array.isArray(res?.data)
+          ? (res.data as Array<RawDept>)
+          : []
+
+    const flat: Array<DepartmentLite> = []
+    const walk = (nodes: Array<RawDept>) => {
+      for (const n of nodes) {
+        if (Number(n.id) > 0) {
+          flat.push({
+            id: Number(n.id),
+            name: String(n.name || '').trim(),
+            parentId: Number(n.parent_id) || 0,
+            ownerUserId: Number(n.owner_userid) || 0,
+          })
+        }
+        if (Array.isArray(n.children) && n.children.length > 0) {
+          walk(n.children)
+        }
+      }
+    }
+    walk(roots)
+    return flat
+  } catch (e) {
+    console.error('[timesheet] listContactsDepartments failed:', (e as Error).message)
+    return []
+  }
+}
+
+/** 解析提交人的直属部门审批人（部门负责人本人提交时向上查找上级部门负责人） */
+export async function resolveSubmitterApprover(
+  token: string | null,
+  submitterUserId: number,
+): Promise<{ approverUserId: number | null; departmentName: string }> {
+  if (!token) return { approverUserId: null, departmentName: '' }
+  const userDepts = await listUserDepartments(token)
+  if (userDepts.length === 0) {
+    return { approverUserId: null, departmentName: '' }
+  }
+
+  // 先尝试仅用直属部门解析（普通成员一步命中，省一次 RPC）
+  const direct = resolveDepartmentApprover({
+    submitterUserId,
+    userDepartments: userDepts,
+    allDepartments: userDepts,
+  })
+  if (direct.approverUserId) {
+    return direct
+  }
+
+  // 提交人是部门负责人或直属部门未设负责人：拉取完整部门树向上查找上级负责人
+  const allDepts = await listContactsDepartments(token)
+  return resolveDepartmentApprover({
+    submitterUserId,
+    userDepartments: userDepts,
+    allDepartments: allDepts,
+  })
+}
+
+/** 同步所有管理员与部门审批人的菜单角标（badge_clear_on_open: false，按各自待办数下推） */
+export async function syncAdminBadges(
+  extraApproverIds: Array<number> = [],
+): Promise<void> {
   const secret = process.env.APP_SECRET?.trim()
   if (!secret) return
-  const adminIds = resolveAdminUserIds()
-  if (adminIds.length === 0) return
 
-  const pendingCount = countPendingApprovals()
+  const adminIds = resolveAdminUserIds()
+  const adminSet = new Set(adminIds)
+  const deptApprovers = new Set<number>([
+    ...listDistinctApproverIds(),
+    ...extraApproverIds.filter((id) => Number.isInteger(id) && id > 0),
+  ])
+  for (const aid of adminSet) {
+    deptApprovers.delete(aid)
+  }
+
+  if (adminIds.length === 0 && deptApprovers.size === 0) return
+
+  const totalPending = countPendingApprovals()
   try {
     const client = await makeClient('', { appid: appId(), secret })
     if (!client) return
-    await Promise.all(
-      adminIds.map((uid) =>
+
+    const tasks: Array<Promise<unknown>> = []
+    for (const uid of adminIds) {
+      tasks.push(
         client
           .setAppBadge(
             uid,
-            pendingCount > 0
-              ? { count: pendingCount, menuKey: 'home' }
+            totalPending > 0
+              ? { count: totalPending, menuKey: 'home' }
               : { count: 0, dot: false, menuKey: 'home' },
           )
           .catch(() => {}),
-      ),
-    )
+      )
+    }
+    for (const uid of deptApprovers) {
+      const ownPending = countPendingApprovals(uid)
+      tasks.push(
+        client
+          .setAppBadge(
+            uid,
+            ownPending > 0
+              ? { count: ownPending, menuKey: 'home' }
+              : { count: 0, dot: false, menuKey: 'home' },
+          )
+          .catch(() => {}),
+      )
+    }
+    await Promise.all(tasks)
   } catch (e) {
     console.error('[timesheet] syncAdminBadges failed:', (e as Error).message)
   }
 }
 
-/** 周报提交后通知管理员 */
+/** 周报提交后通知审批人（优先通知直属部门负责人，无直属负责人时回退全局管理员） */
 export async function notifyAdminsOnSubmit(params: {
   submitterId: number
   submitterName: string
   weekStart: string
   totalHours: number
+  approverUserId?: number | null
+  departmentName?: string
   operatorToken: string | null
 }): Promise<void> {
-  const adminIds = resolveAdminUserIds().filter((id) => id !== params.submitterId)
-  const text = [
+  const recipients = new Set<number>()
+  if (
+    params.approverUserId &&
+    params.approverUserId > 0 &&
+    params.approverUserId !== params.submitterId
+  ) {
+    recipients.add(params.approverUserId)
+  } else {
+    for (const id of resolveAdminUserIds()) {
+      if (id !== params.submitterId) recipients.add(id)
+    }
+  }
+
+  const lines = [
     `**【工时审批】${params.submitterName} 提交了周工时**`,
     `- **所属周次**：${params.weekStart} 所在周`,
     `- **填报工时**：${params.totalHours} 小时`,
+  ]
+  if (params.departmentName) {
+    lines.push(`- **所属部门**：${params.departmentName}`)
+  }
+  lines.push(
     '',
     buildOpenAppCard(
       { tab: 'approvals', week: params.weekStart },
       '前往审批周报',
     ),
-  ].join('\n')
+  )
+  const text = lines.join('\n')
 
-  for (const uid of adminIds.slice(0, 20)) {
+  for (const uid of Array.from(recipients).slice(0, 20)) {
     await notifyUser(uid, text, params.operatorToken).catch(() => {})
   }
-  await syncAdminBadges()
+  await syncAdminBadges(
+    params.approverUserId ? [params.approverUserId] : [],
+  )
 }
 
 /** 拉取当前用户在 DooTask 中的近期任务（用于一键智能预填周工时） */
