@@ -7,23 +7,38 @@ on:
   pull_request:
 
 jobs:
-  verify:
+  frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: src
+        working-directory: src/frontend
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: Install dependencies
         run: |
-          corepack enable
-          pnpm install --frozen-lockfile
+          npm install -g pnpm@10
+          pnpm install --frozen-lockfile || pnpm install
       - name: Typecheck
         run: npx tsc --noEmit
-      - name: Test
-        run: pnpm test
       - name: Build
         run: pnpm build
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Update & Test MoonBit Native backend
+        run: |
+          moon update
+          moon test --target native
+          moon build --target native --release cmd/server

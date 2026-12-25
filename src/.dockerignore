@@ -1,10 +1,10 @@
-node_modules
-.output
-.nitro
-.vinxi
-.tanstack
-dist
-data
+frontend/node_modules
+frontend/dist
+backend/_build
+backend/.mooncakes
+packages/*/_build
+packages/*/.mooncakes
 *.db
 *.db-wal
 *.db-shm
+.DS_Store
