@@ -6,6 +6,7 @@ description:
   zh: 面向团队的工时填报与资源负荷管理插件，支持一键实时计时、自然周工时网格、周报审批流、成员负荷看板、跨项目人天统计及机器人定时漏填提醒。
 author: kuaifan
 website: https://www.dootask.com/
+github: https://github.com/dootask/timesheet
 tags:
   - 工时
   - 资源负荷
