@@ -15,8 +15,3 @@ tags:
 categories:
   - project
   - productivity
-openapi:
-  file: ./openapi.yaml
-  service: timesheet
-  port: 3000
-knowledge_base: ./ai-kb
