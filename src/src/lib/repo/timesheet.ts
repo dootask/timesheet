@@ -1480,6 +1480,92 @@ export function importTasksToWeek(
   }
 }
 
+export interface ExportDetailRow {
+  workDate: string
+  userid: number
+  userName: string
+  departmentName: string
+  projectId: number
+  projectName: string
+  taskId: number
+  taskName: string
+  hours: number
+  billable: boolean
+  costRate: number
+  billableRate: number
+  estimatedCost: number
+  estimatedRevenue: number
+  note: string
+  status: TimesheetStatus
+}
+
+/** 导出专用：查询指定日期区间的全部工时明细（关联成员、部门、预算费率与周报状态） */
+export function listExportDetailRows(
+  startDate: string,
+  endDate: string,
+  onlyUserId?: number,
+): Array<ExportDetailRow> {
+  const db = getDb()
+  const rows = (
+    onlyUserId
+      ? db
+          .prepare(`
+            SELECT e.*, t.user_name, t.department_name, t.status AS ts_status
+            FROM time_entries e
+            JOIN timesheets t ON t.id = e.timesheet_id
+            WHERE e.work_date >= ? AND e.work_date <= ? AND e.userid = ? AND e.hours > 0
+            ORDER BY e.work_date ASC, t.user_name ASC, e.project_name ASC
+          `)
+          .all(startDate, endDate, onlyUserId)
+      : db
+          .prepare(`
+            SELECT e.*, t.user_name, t.department_name, t.status AS ts_status
+            FROM time_entries e
+            JOIN timesheets t ON t.id = e.timesheet_id
+            WHERE e.work_date >= ? AND e.work_date <= ? AND e.hours > 0
+            ORDER BY e.work_date ASC, t.user_name ASC, e.project_name ASC
+          `)
+          .all(startDate, endDate)
+  ) as Array<
+    DbEntryRow & {
+      user_name: string
+      department_name?: string | null
+      ts_status: string
+    }
+  >
+
+  const budgets = listProjectBudgets()
+  const budgetById = new Map(budgets.map((b) => [b.projectId, b]))
+
+  return rows.map((r) => {
+    const hours = roundHours(Number(r.hours))
+    const billable = Boolean(r.billable)
+    const budget = budgetById.get(String(r.project_id))
+    const costRate = budget?.costRate ?? 0
+    const billableRate = budget?.billableRate ?? 0
+    return {
+      workDate: r.work_date,
+      userid: Number(r.userid),
+      userName: r.user_name || `用户#${r.userid}`,
+      departmentName: r.department_name || '',
+      projectId: Number(r.project_id),
+      projectName: r.project_name || '未归类项目',
+      taskId: Number(r.task_id),
+      taskName: r.task_name || '',
+      hours,
+      billable,
+      costRate,
+      billableRate,
+      estimatedCost: Math.round(hours * costRate * 100) / 100,
+      estimatedRevenue: billable
+        ? Math.round(hours * billableRate * 100) / 100
+        : 0,
+      note: r.note || '',
+      status: (r.ts_status || 'draft') as TimesheetStatus,
+    }
+  })
+}
+
 /** 找出当周未提交或工时低于阈值的已知成员（用于定时漏填提醒） */
 export function findMembersNeedingReminder(
   weekStartInput: string,

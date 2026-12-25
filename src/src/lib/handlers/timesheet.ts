@@ -40,7 +40,9 @@ import {
   upsertCalendarOverride,
 } from '#/lib/repo/calendar'
 import {
+  XLSX_MIME,
   buildCsv,
+  buildXlsxWorkbook,
   consumeShortDownload,
   createShortDownload,
 } from '#/lib/downloads'
@@ -65,6 +67,7 @@ import {
   hasAssignedApprovals,
   importTasksToWeek,
   listApprovals,
+  listExportDetailRows,
   reviewTimesheet,
   startRunningTimer,
   stopRunningTimer,
@@ -74,7 +77,7 @@ import {
 } from '#/lib/repo/timesheet'
 import type { AuthUser, DepartmentLite } from '#/lib/types'
 
-const APP_VERSION = process.env.TIMESHEET_VERSION || '0.3.0'
+const APP_VERSION = process.env.TIMESHEET_VERSION || '0.3.1'
 
 async function resolveApproverContext(
   auth: AuthUser,
@@ -606,15 +609,30 @@ export async function handleGetProjectsReport(request: Request): Promise<Respons
   return Response.json({ ...report, scope: auth.isAdmin ? 'team' : 'self' })
 }
 
-// ==================== CSV 一次性短链导出 ====================
+// ==================== Excel (.xlsx) / CSV 一次性短链导出 ====================
 
 const signDownloadSchema = z.object({
   type: z.enum(['workload', 'projects', 'timesheet']),
+  format: z.enum(['xlsx', 'csv']).optional(),
   week: z.string().optional(),
   range: z.string().optional(),
   start: z.string().optional(),
   end: z.string().optional(),
 })
+
+const TS_STATUS_LABEL: Record<string, string> = {
+  draft: '草稿',
+  submitted: '待审批',
+  approved: '已通过',
+  rejected: '已驳回',
+}
+
+const BUDGET_STATUS_LABEL: Record<string, string> = {
+  none: '未设预算',
+  normal: '正常',
+  warning: '预警',
+  exceeded: '已超支',
+}
 
 export async function handleSignDownload(request: Request): Promise<Response> {
   const auth = await requireUser(request)
@@ -626,7 +644,162 @@ export async function handleSignDownload(request: Request): Promise<Response> {
     return badRequest('无效的导出参数')
   }
 
+  const url = new URL(request.url)
+  const queryFormat = url.searchParams.get('format')
+  const format: 'xlsx' | 'csv' =
+    parsed.data.format === 'csv' || queryFormat === 'csv' ? 'csv' : 'xlsx'
+
   const { type, week, range, start, end } = parsed.data
+
+  if (format === 'xlsx') {
+    let fromDate: string
+    let toDate: string
+    if (type === 'projects') {
+      const resolved = resolveDateRange({ range, start, end })
+      if (!resolved) return badRequest('无效的导出日期区间')
+      fromDate = resolved.start
+      toDate = resolved.end
+    } else {
+      const targetWeek =
+        week && isValidYmd(week) ? getWeekStart(week) : getWeekStart(todayYmd())
+      fromDate = targetWeek
+      toDate = getWeekEnd(targetWeek)
+    }
+
+    const onlyUserId =
+      type === 'timesheet' || !auth.isAdmin ? auth.userid : undefined
+
+    const detailRows = listExportDetailRows(fromDate, toDate, onlyUserId)
+    const projReport = getProjectReport(fromDate, toDate, onlyUserId)
+
+    // 汇总各成员区间工时与费用
+    const memberMap = new Map<
+      number,
+      {
+        userName: string
+        hours: number
+        billableHours: number
+        cost: number
+        revenue: number
+      }
+    >()
+    for (const d of detailRows) {
+      const cur = memberMap.get(d.userid) ?? {
+        userName: d.userName,
+        hours: 0,
+        billableHours: 0,
+        cost: 0,
+        revenue: 0,
+      }
+      cur.hours = Math.round((cur.hours + d.hours) * 100) / 100
+      if (d.billable) {
+        cur.billableHours = Math.round((cur.billableHours + d.hours) * 100) / 100
+      }
+      cur.cost = Math.round((cur.cost + d.estimatedCost) * 100) / 100
+      cur.revenue = Math.round((cur.revenue + d.estimatedRevenue) * 100) / 100
+      memberMap.set(d.userid, cur)
+    }
+
+    const summaryRows: Array<
+      Array<string | number | boolean | null | undefined>
+    > = [
+      ...projReport.projects.map((p) => [
+        '项目汇总',
+        p.projectName,
+        p.totalHours,
+        p.manDays,
+        p.billableHours,
+        p.costRate > 0 ? p.estimatedCost : '',
+        p.billableRate > 0 ? p.estimatedRevenue : '',
+        p.budgetHours ?? '',
+        p.burnPct !== null ? `${p.burnPct}%` : '',
+        BUDGET_STATUS_LABEL[p.budgetStatus] || p.budgetStatus,
+      ]),
+      ...Array.from(memberMap.values())
+        .sort((a, b) => b.hours - a.hours)
+        .map((m) => [
+          '成员汇总',
+          m.userName,
+          m.hours,
+          Math.round((m.hours / 8) * 100) / 100,
+          m.billableHours,
+          m.cost > 0 ? m.cost : '',
+          m.revenue > 0 ? m.revenue : '',
+          '',
+          '',
+          '',
+        ]),
+    ]
+
+    const xlsxBytes = await buildXlsxWorkbook([
+      {
+        name: '工时明细',
+        headers: [
+          '日期',
+          '成员',
+          '部门',
+          '项目',
+          '任务',
+          '工时(h)',
+          '可计费',
+          '费率/成本',
+          '备注',
+          '周报状态',
+        ],
+        rows: detailRows.map((d) => {
+          const rateCostText =
+            d.costRate > 0
+              ? `${d.costRate}元/h (¥${d.estimatedCost})`
+              : d.billableRate > 0
+                ? `计费${d.billableRate}元/h (¥${d.estimatedRevenue})`
+                : '—'
+          return [
+            d.workDate,
+            d.userName,
+            d.departmentName || '—',
+            d.projectName,
+            d.taskName,
+            d.hours,
+            d.billable ? '是' : '否',
+            rateCostText,
+            d.note,
+            TS_STATUS_LABEL[d.status] || d.status,
+          ]
+        }),
+      },
+      {
+        name: '项目与成员汇总',
+        headers: [
+          '维度',
+          '名称',
+          '总工时(h)',
+          '折合人天(8h/天)',
+          '可计费工时(h)',
+          '估算成本(元)',
+          '估算产值(元)',
+          '预算工时(h)',
+          '预算执行率(%)',
+          '状态',
+        ],
+        rows: summaryRows,
+      },
+    ])
+
+    const filename = `timesheet-report-${fromDate}_${toDate}.xlsx`
+    const token = createShortDownload({
+      filename,
+      contentType: XLSX_MIME,
+      content: xlsxBytes,
+    })
+
+    return Response.json({
+      downloadUrl: `/apps/timesheet/api/downloads/${token}`,
+      filename,
+      format: 'xlsx',
+      expiresIn: 60,
+    })
+  }
+
   let csv = ''
   let filename = 'timesheet-export.csv'
 
@@ -664,12 +837,6 @@ export async function handleSignDownload(request: Request): Promise<Response> {
       resolved.end,
       auth.isAdmin ? undefined : auth.userid,
     )
-    const budgetStatusLabel: Record<string, string> = {
-      none: '未设预算',
-      normal: '正常',
-      warning: '预警',
-      exceeded: '已超支',
-    }
     csv = buildCsv(
       [
         '项目名称',
@@ -701,7 +868,7 @@ export async function handleSignDownload(request: Request): Promise<Response> {
         p.budgetPersonDays ?? '',
         p.allTimeHours,
         p.burnPct ?? '',
-        budgetStatusLabel[p.budgetStatus] || p.budgetStatus,
+        BUDGET_STATUS_LABEL[p.budgetStatus] || p.budgetStatus,
         p.costRate > 0 ? p.estimatedCost : '',
         p.billableRate > 0 ? p.estimatedRevenue : '',
       ]),
@@ -734,6 +901,7 @@ export async function handleSignDownload(request: Request): Promise<Response> {
   return Response.json({
     downloadUrl: `/apps/timesheet/api/downloads/${token}`,
     filename,
+    format: 'csv',
     expiresIn: 60,
   })
 }
@@ -750,7 +918,12 @@ export async function handleShortDownload(
     )
   }
 
-  return new Response(payload.content, {
+  const body =
+    payload.content instanceof Uint8Array
+      ? new Uint8Array(payload.content)
+      : payload.content
+
+  return new Response(body, {
     status: 200,
     headers: {
       'Content-Type': payload.contentType,

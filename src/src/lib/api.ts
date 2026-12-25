@@ -288,18 +288,21 @@ export const api = {
     }>(`/reports/projects?${qs.toString()}`)
   },
 
-  // CSV short download
+  // Excel / CSV short download (default xlsx)
   signDownload: (payload: {
     type: 'workload' | 'projects' | 'timesheet'
+    format?: 'xlsx' | 'csv'
     week?: string
     range?: string
     start?: string
     end?: string
   }) =>
-    request<{ downloadUrl: string; filename: string; expiresIn: number }>(
-      '/downloads/sign',
-      { method: 'POST', json: payload },
-    ),
+    request<{
+      downloadUrl: string
+      filename: string
+      format?: 'xlsx' | 'csv'
+      expiresIn: number
+    }>('/downloads/sign', { method: 'POST', json: payload }),
 
   // Reminder settings
   getReminderSettings: () =>

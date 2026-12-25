@@ -366,9 +366,9 @@ describe('timesheet core logic', () => {
     expect(report.billableHours).toBe(16)
     expect(report.projects[0].billablePct).toBe(66.7)
 
-    // Sign CSV download & consume once
+    // Sign CSV download (?format=csv compatibility) & consume once
     const signRes = await handleSignDownload(
-      authRequest('http://localhost/apps/timesheet/api/downloads/sign', {
+      authRequest('http://localhost/apps/timesheet/api/downloads/sign?format=csv', {
         method: 'POST',
         token: 'tok-admin',
         body: { type: 'projects', range: 'custom', start: '2026-12-21', end: '2026-12-27' },
@@ -556,7 +556,7 @@ describe('timesheet core logic', () => {
       authRequest('http://localhost/apps/timesheet/api/downloads/sign', {
         method: 'POST',
         token: 'tok-admin',
-        body: { type: 'projects', range: 'custom', start: '2026-12-21', end: '2026-12-27' },
+        body: { type: 'projects', format: 'csv', range: 'custom', start: '2026-12-21', end: '2026-12-27' },
       }),
     )
     const signed = (await signRes.json()) as { downloadUrl: string }
@@ -944,5 +944,95 @@ describe('timesheet core logic', () => {
     const sheetCal = buildWeeklyTimesheetResponse(MEMBER_USER, '2026-12-21')
     expect(sheetCal.weeklyCapacity).toBe(24)
     expect(sheetCal.holidayCount).toBe(2)
+  })
+
+  it('exports native .xlsx Excel workbook with PK zip header, 2 sheets, and accurate data', async () => {
+    const weekStart = '2026-12-21'
+    upsertProjectBudget({
+      projectId: '3001',
+      projectName: 'Excel导出项目',
+      budgetHours: 40,
+      costRate: 250,
+      billableRate: 500,
+      alertThresholdPct: 80,
+      ownerUserId: 1,
+    })
+    upsertTimeEntry(MEMBER_USER, {
+      weekStart,
+      projectId: 3001,
+      projectName: 'Excel导出项目',
+      taskId: 77,
+      taskName: '导出模块研发',
+      workDate: '2026-12-22',
+      hours: 8,
+      billable: true,
+      note: '完成工作簿生成',
+    })
+    submitTimesheet(MEMBER_USER, weekStart, {
+      approverUserId: 1,
+      departmentName: '平台研发部',
+    })
+
+    // 默认导出 xlsx
+    const signRes = await handleSignDownload(
+      authRequest('http://localhost/apps/timesheet/api/downloads/sign', {
+        method: 'POST',
+        token: 'tok-admin',
+        body: {
+          type: 'projects',
+          range: 'custom',
+          start: '2026-12-21',
+          end: '2026-12-27',
+        },
+      }),
+    )
+    expect(signRes.status).toBe(200)
+    const signed = (await signRes.json()) as {
+      downloadUrl: string
+      filename: string
+      format: string
+    }
+    expect(signed.format).toBe('xlsx')
+    expect(signed.filename).toBe('timesheet-report-2026-12-21_2026-12-27.xlsx')
+
+    const dlRes = await handleShortDownload(
+      authRequest(`http://localhost${signed.downloadUrl}`),
+      signed.downloadUrl.split('/').pop()!,
+    )
+    expect(dlRes.status).toBe(200)
+    expect(dlRes.headers.get('content-type')).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+    const buf = new Uint8Array(await dlRes.arrayBuffer())
+    // PK Zip magic header: 0x50 0x4b
+    expect(buf[0]).toBe(0x50)
+    expect(buf[1]).toBe(0x4b)
+
+    const mod = (await import('xlsx')) as unknown as Record<string, unknown>
+    const XLSX = (mod.default ?? mod) as typeof import('xlsx')
+    const wb = XLSX.read(buf, { type: 'array' })
+
+    expect(wb.SheetNames).toEqual(['工时明细', '项目与成员汇总'])
+
+    const detailRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      wb.Sheets['工时明细'],
+    )
+    expect(detailRows.length).toBe(1)
+    expect(detailRows[0]['项目']).toBe('Excel导出项目')
+    expect(detailRows[0]['部门']).toBe('平台研发部')
+    expect(detailRows[0]['工时(h)']).toBe(8)
+    expect(detailRows[0]['周报状态']).toBe('待审批')
+    expect(String(detailRows[0]['费率/成本'])).toContain('250元/h')
+
+    const summaryRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      wb.Sheets['项目与成员汇总'],
+    )
+    expect(summaryRows.length).toBe(2) // 1 项目汇总 + 1 成员汇总
+    expect(summaryRows[0]['维度']).toBe('项目汇总')
+    expect(summaryRows[0]['名称']).toBe('Excel导出项目')
+    expect(summaryRows[0]['预算执行率(%)']).toBe('20%')
+    expect(summaryRows[1]['维度']).toBe('成员汇总')
+    expect(summaryRows[1]['名称']).toBe(MEMBER_USER.nickname)
   })
 })
