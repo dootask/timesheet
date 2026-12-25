@@ -163,49 +163,22 @@ function TimesheetWorkspace() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-transparent">
-      {/* 沉浸式顶栏：与 DooTask 胶囊同一中线，不画用户头像、不放语言切换按钮 */}
-      <header className="ts-app-header justify-between">
-        <div className="flex min-w-0 items-center gap-3">
-          <h1 className="truncate text-lg font-bold text-foreground">
+      {/* 沉浸式顶栏：通透无底色无底边框，与 DooTask 胶囊同一中线，不画用户头像、不放语言切换按钮 */}
+      <header className="ts-app-header border-0 bg-transparent">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Clock className="h-4 w-4" />
+          </div>
+          <h1 className="truncate text-[15px] font-semibold tracking-tight text-foreground">
             {t('appTitle')}
           </h1>
-
-          {/* 宽屏分段导航 */}
-          <nav
-            aria-label="Primary"
-            className="hidden items-center gap-1 rounded-xl bg-fill p-1 md:flex"
-          >
-            {visibleTabs.map((tb) => {
-              const Icon = tb.icon
-              const active = activeTab === tb.key
-              return (
-                <button
-                  key={tb.key}
-                  type="button"
-                  onClick={() => setActiveTab(tb.key)}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                    active
-                      ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
-                      : 'text-text-2 ts-hover-fill'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{tb.label}</span>
-                  {tb.badge && tb.badge > 0 ? (
-                    <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-white">
-                      {tb.badge}
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-          </nav>
         </div>
-      </header>
 
-      {/* 窄屏横向可滑分段导航：完整不裁切 */}
-      <div className="shrink-0 overflow-x-auto px-4 pb-2 md:hidden">
-        <div className="inline-flex min-w-full items-center gap-1 rounded-xl bg-fill p-1">
+        {/* 宽屏分段胶囊轨 */}
+        <nav
+          aria-label="Primary"
+          className="ml-3 hidden items-center gap-0.5 rounded-xl bg-fill p-0.5 md:inline-flex"
+        >
           {visibleTabs.map((tb) => {
             const Icon = tb.icon
             const active = activeTab === tb.key
@@ -214,16 +187,46 @@ function TimesheetWorkspace() {
                 key={tb.key}
                 type="button"
                 onClick={() => setActiveTab(tb.key)}
-                className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-colors ${
+                className={`inline-flex h-[28px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium transition-all duration-150 ${
                   active
-                    ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
+                    ? 'bg-segment font-semibold text-foreground shadow-[var(--segment-shadow)]'
+                    : 'text-text-2 ts-hover-fill'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{tb.label}</span>
+                {tb.badge && tb.badge > 0 ? (
+                  <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-semibold leading-none tabular-nums text-white">
+                    {tb.badge}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </nav>
+      </header>
+
+      {/* 窄屏横向可滑分段导航：透明区完整不裁切 */}
+      <div className="shrink-0 overflow-x-auto border-0 bg-transparent px-4 pb-2 md:hidden">
+        <div className="inline-flex min-w-full items-center gap-0.5 rounded-xl bg-fill p-0.5">
+          {visibleTabs.map((tb) => {
+            const Icon = tb.icon
+            const active = activeTab === tb.key
+            return (
+              <button
+                key={tb.key}
+                type="button"
+                onClick={() => setActiveTab(tb.key)}
+                className={`inline-flex h-[28px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium transition-all duration-150 ${
+                  active
+                    ? 'bg-segment font-semibold text-foreground shadow-[var(--segment-shadow)]'
                     : 'text-text-2'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{tb.label}</span>
                 {tb.badge && tb.badge > 0 ? (
-                  <span className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-white">
+                  <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-semibold leading-none tabular-nums text-white">
                     {tb.badge}
                   </span>
                 ) : null}
