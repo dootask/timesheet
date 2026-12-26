@@ -226,19 +226,19 @@ export function TimerBar({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder={t('timerNotePlaceholder')}
-                  className="ts-input h-8 bg-block/80 text-xs"
+                  className="ts-input h-9 bg-block/80 text-xs md:h-8"
                 />
                 <button
                   type="button"
                   onClick={() => setBillable((v) => !v)}
                   title={billable ? t('billable') : t('nonBillable')}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition-colors md:h-8 ${
                     billable
                       ? 'bg-primary-soft text-primary-text'
                       : 'bg-block text-text-3'
                   }`}
                 >
-                  <DollarSign className="h-3.5 w-3.5" />
+                  <DollarSign className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">
                     {billable ? t('billable') : t('nonBillable')}
                   </span>
@@ -341,13 +341,13 @@ export function TimerBar({
             type="button"
             onClick={() => setBillable((v) => !v)}
             title={billable ? t('billable') : t('nonBillable')}
-            className={`inline-flex h-10 shrink-0 items-center gap-1 rounded-[10px] px-3 text-xs font-medium transition-colors md:h-8 md:rounded-lg ${
+            className={`inline-flex h-10 shrink-0 items-center gap-1 rounded-[10px] px-3 text-xs font-medium whitespace-nowrap transition-colors md:h-8 md:rounded-lg ${
               billable
                 ? 'bg-primary-soft text-primary-text'
                 : 'bg-fill text-text-3'
             }`}
           >
-            <DollarSign className="h-3.5 w-3.5" />
+            <DollarSign className="h-3.5 w-3.5 shrink-0" />
             <span>{billable ? t('billable') : t('nonBillable')}</span>
           </button>
 

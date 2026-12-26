@@ -270,7 +270,7 @@ export function ReminderSettingsPanel() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div>
+          <div className="min-w-0">
             <label className="mb-1.5 block text-xs font-medium text-text-2">
               {t('reminderDayLabel')}
             </label>
@@ -300,7 +300,7 @@ export function ReminderSettingsPanel() {
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="mb-1.5 block text-xs font-medium text-text-2">
               {t('reminderMinHoursLabel')}
             </label>
@@ -337,12 +337,12 @@ export function ReminderSettingsPanel() {
             type="button"
             disabled={testing}
             onClick={() => void handleTest()}
-            className="ts-btn-secondary"
+            className="ts-btn-secondary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
           >
             {testing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
             ) : (
-              <Send className="h-3.5 w-3.5" />
+              <Send className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>{testing ? t('sendingTest') : t('sendTestReminder')}</span>
           </button>
@@ -351,7 +351,7 @@ export function ReminderSettingsPanel() {
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="ts-btn-primary min-w-[84px]"
+            className="ts-btn-primary h-10 min-w-[84px] px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
           >
             {saving ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -374,21 +374,22 @@ export function ReminderSettingsPanel() {
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="w-[88px]">
+          <div className="flex flex-wrap shrink-0 items-center gap-2">
+            <div className="min-w-[104px] shrink-0">
               <AppSelect
                 value={String(calYear)}
                 onValueChange={(v) => setCalYear(Number(v) || 2026)}
                 options={yearOptions}
+                className="h-10 md:h-8"
               />
             </div>
             <button
               type="button"
               disabled={calBusy}
               onClick={() => void handleImportPreset2026()}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-10 whitespace-nowrap shrink-0 md:h-8"
             >
-              <Sparkles className="h-3.5 w-3.5 text-primary-text" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary-text" />
               <span>{t('calendarImport2026')}</span>
             </button>
           </div>
@@ -431,12 +432,12 @@ export function ReminderSettingsPanel() {
               className="ts-input bg-block"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="min-w-0 md:col-span-2">
             <button
               type="button"
               disabled={calBusy || !newDate}
               onClick={() => void handleAddCalendar()}
-              className="ts-btn-primary w-full"
+              className="ts-btn-primary h-10 w-full px-4 text-sm whitespace-nowrap md:h-8 md:text-[13px]"
             >
               {calBusy ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -192,7 +192,7 @@ export function ImportTasksDialog({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="ts-btn-secondary"
+            className="ts-btn-secondary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
           >
             {t('cancel')}
           </button>
@@ -200,13 +200,13 @@ export function ImportTasksDialog({
             type="button"
             disabled={submitting || selectedIds.length === 0}
             onClick={() => void handleImport()}
-            className="ts-btn-primary min-w-[110px]"
+            className="ts-btn-primary h-10 min-w-[110px] px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <>
-                <Sparkles className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('importTasksConfirm', { n: selectedIds.length })}</span>
               </>
             )}
@@ -215,15 +215,7 @@ export function ImportTasksDialog({
       }
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="min-w-0">
-            <AppSelect
-              value={projectFilter}
-              onValueChange={setProjectFilter}
-              options={projectOptions}
-              placeholder={t('importTasksAllProjects')}
-            />
-          </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           <div className="relative min-w-0">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-3" />
             <input
@@ -231,7 +223,15 @@ export function ImportTasksDialog({
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder={t('importTasksSearchPlaceholder')}
-              className="ts-input pl-9"
+              className="ts-input w-full pl-9"
+            />
+          </div>
+          <div className="min-w-0">
+            <AppSelect
+              value={projectFilter}
+              onValueChange={setProjectFilter}
+              options={projectOptions}
+              placeholder={t('importTasksAllProjects')}
             />
           </div>
         </div>
@@ -241,7 +241,7 @@ export function ImportTasksDialog({
             <span className="shrink-0 text-xs text-text-2">
               {t('importTasksDefaultHoursLabel')}
             </span>
-            <div className="w-[128px]">
+            <div className="min-w-[152px] shrink-0">
               <AppSelect
                 value={defaultHours}
                 onValueChange={setDefaultHours}

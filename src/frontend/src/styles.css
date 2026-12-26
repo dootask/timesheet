@@ -368,32 +368,34 @@
     }
   }
 
-  /* iOS WebKit date / time / datetime-local 垂直居中与防右侧溢出 */
-  input[type='date'].ts-input,
-  input[type='time'].ts-input,
-  input[type='datetime-local'].ts-input {
+  /* iOS / WebKit 日期与时间输入框防溢出 + 垂直居中 */
+  input[type='date'],
+  input[type='datetime-local'],
+  input[type='time'] {
     -webkit-appearance: none;
     appearance: none;
     display: flex;
     align-items: center;
-    box-sizing: border-box;
     width: 100%;
     inline-size: 100%;
     min-width: 0;
     max-width: 100%;
+    box-sizing: border-box;
+    line-height: 1.25;
     overflow: hidden;
     padding-top: 0;
     padding-bottom: 0;
     text-align: left;
   }
 
-  input[type='date'].ts-input::-webkit-date-and-time-value,
-  input[type='time'].ts-input::-webkit-date-and-time-value,
-  input[type='datetime-local'].ts-input::-webkit-date-and-time-value {
-    display: flex;
-    align-items: center;
+  input[type='date']::-webkit-date-and-time-value,
+  input[type='datetime-local']::-webkit-date-and-time-value,
+  input[type='time']::-webkit-date-and-time-value {
     text-align: left;
     margin: 0;
+    display: flex;
+    align-items: center;
+    height: 100%;
     min-height: 100%;
   }
 
@@ -474,6 +476,8 @@
     color: #ffffff;
     font-size: 14px;
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
     border: 0;
     transition: background-color 150ms ease, opacity 150ms ease;
   }
@@ -499,6 +503,8 @@
     color: var(--text);
     font-size: 14px;
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
     border: 0;
     transition: background-color 150ms ease, opacity 150ms ease;
   }
@@ -524,6 +530,8 @@
     color: var(--danger-text);
     font-size: 14px;
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
     border: 0;
     transition: background-color 150ms ease, opacity 150ms ease;
   }

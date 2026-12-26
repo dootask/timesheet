@@ -412,21 +412,21 @@ export function WeeklyTimesheet({
       {/* 周次导航与主操作条 */}
       <div className="ts-card flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-xl bg-fill p-0.5">
+          <div className="inline-flex h-9 items-center rounded-xl bg-fill p-0.5 md:h-8">
             <button
               type="button"
               onClick={() => onWeekChange(addDaysYmd(weekStart, -7))}
               aria-label={t('prevWeek')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 transition-colors ts-hover-fill"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 transition-colors ts-hover-fill md:h-7 md:w-7"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => onWeekChange(getWeekStart(todayYmd()))}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground transition-colors ts-hover-fill"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-foreground transition-colors ts-hover-fill md:h-7"
             >
-              <Calendar className="h-3.5 w-3.5 text-primary-text" />
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-primary-text" />
               <span>
                 {data ? `${data.weekStart} ~ ${data.weekEnd}` : weekStart}
               </span>
@@ -435,7 +435,7 @@ export function WeeklyTimesheet({
               type="button"
               onClick={() => onWeekChange(addDaysYmd(weekStart, 7))}
               aria-label={t('nextWeek')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 transition-colors ts-hover-fill"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 transition-colors ts-hover-fill md:h-7 md:w-7"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -451,9 +451,9 @@ export function WeeklyTimesheet({
               disabled={actionBusy || data.locked}
               title={data.locked ? t('lockedHint') : t('importTasksBtn')}
               onClick={() => setImportTasksOpen(true)}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
             >
-              <Sparkles className="h-3.5 w-3.5 text-primary-text" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary-text" />
               <span className="sm:hidden">{t('importTasksBtnShort')}</span>
               <span className="hidden sm:inline">{t('importTasksBtn')}</span>
             </button>
@@ -465,9 +465,9 @@ export function WeeklyTimesheet({
                 type="button"
                 disabled={actionBusy}
                 onClick={() => setAddRowOpen(true)}
-                className="ts-btn-secondary"
+                className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span className="sm:hidden">{t('addRowShort')}</span>
                 <span className="hidden sm:inline">{t('addRow')}</span>
               </button>
@@ -475,9 +475,9 @@ export function WeeklyTimesheet({
                 type="button"
                 disabled={actionBusy}
                 onClick={() => void handleCopyPrev()}
-                className="ts-btn-secondary"
+                className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
               >
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-3.5 w-3.5 shrink-0" />
                 <span className="sm:hidden">{t('copyPrevWeekShort')}</span>
                 <span className="hidden sm:inline">{t('copyPrevWeek')}</span>
               </button>
@@ -485,12 +485,12 @@ export function WeeklyTimesheet({
                 type="button"
                 disabled={actionBusy || data.totalHours <= 0}
                 onClick={() => void handleSubmitWeek()}
-                className="ts-btn-primary"
+                className="ts-btn-primary h-9 whitespace-nowrap shrink-0 md:h-8"
               >
                 {actionBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                 ) : (
-                  <Send className="h-3.5 w-3.5" />
+                  <Send className="h-3.5 w-3.5 shrink-0" />
                 )}
                 <span className="sm:hidden">{t('submitWeekShort')}</span>
                 <span className="hidden sm:inline">{t('submitWeek')}</span>
@@ -503,9 +503,9 @@ export function WeeklyTimesheet({
               type="button"
               disabled={actionBusy}
               onClick={() => void handleWithdrawWeek()}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
             >
-              <Undo2 className="h-3.5 w-3.5" />
+              <Undo2 className="h-3.5 w-3.5 shrink-0" />
               <span>{t('withdrawWeek')}</span>
             </button>
           ) : null}
@@ -515,12 +515,12 @@ export function WeeklyTimesheet({
             disabled={exporting || !data}
             onClick={() => void handleExportXlsx()}
             title={t('exportCsv')}
-            className="ts-btn-secondary w-10 px-0 sm:w-auto sm:px-3"
+            className="ts-btn-secondary h-9 w-9 px-0 whitespace-nowrap shrink-0 sm:w-auto sm:px-3 md:h-8"
           >
             {exporting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
             ) : (
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
             )}
             <span className="hidden sm:inline">{t('exportCsv')}</span>
           </button>
@@ -937,7 +937,7 @@ export function WeeklyTimesheet({
             <button
               type="button"
               onClick={() => setAddRowOpen(false)}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {t('cancel')}
             </button>
@@ -945,7 +945,7 @@ export function WeeklyTimesheet({
               type="button"
               disabled={actionBusy}
               onClick={() => void handleAddRowSubmit()}
-              className="ts-btn-primary"
+              className="ts-btn-primary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {actionBusy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1027,7 +1027,7 @@ export function WeeklyTimesheet({
             <button
               type="button"
               onClick={() => setEditCell(null)}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {t('cancel')}
             </button>
@@ -1047,7 +1047,7 @@ export function WeeklyTimesheet({
                   )
                   setEditCell(null)
                 }}
-                className="ts-btn-primary"
+                className="ts-btn-primary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
               >
                 {t('save')}
               </button>

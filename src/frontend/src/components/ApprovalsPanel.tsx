@@ -220,7 +220,7 @@ export function ApprovalsPanel({
               key={ft.key}
               type="button"
               onClick={() => setStatusFilter(ft.key)}
-              className={`h-8 rounded-full px-3 text-xs font-medium transition-colors ${
+              className={`h-9 rounded-full px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors md:h-8 ${
                 statusFilter === ft.key
                   ? 'bg-primary-soft text-primary-text'
                   : 'bg-fill text-text-2 ts-hover-fill'
@@ -231,11 +231,11 @@ export function ApprovalsPanel({
           ))}
 
           {isAdmin ? (
-            <div className="ml-1 inline-flex items-center rounded-full bg-fill p-0.5">
+            <div className="ml-1 inline-flex h-9 items-center rounded-full bg-fill p-0.5 md:h-8">
               <button
                 type="button"
                 onClick={() => setScope('all')}
-                className={`h-7 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                className={`h-8 rounded-full px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors md:h-7 ${
                   scope === 'all'
                     ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
                     : 'text-text-2'
@@ -246,7 +246,7 @@ export function ApprovalsPanel({
               <button
                 type="button"
                 onClick={() => setScope('mine')}
-                className={`h-7 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                className={`h-8 rounded-full px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors md:h-7 ${
                   scope === 'mine'
                     ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
                     : 'text-text-2'
@@ -283,12 +283,12 @@ export function ApprovalsPanel({
                   type="button"
                   disabled={busyId === 'batch'}
                   onClick={() => void handleBatchApprove()}
-                  className="ts-btn-primary"
+                  className="ts-btn-primary h-9 whitespace-nowrap shrink-0 md:h-8"
                 >
                   {busyId === 'batch' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                   ) : (
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-3.5 w-3.5 shrink-0" />
                   )}
                   <span>{t('batchApprove')}</span>
                 </button>
@@ -299,9 +299,9 @@ export function ApprovalsPanel({
                     setRejectReason('')
                     setRejectTarget({ mode: 'batch', ids: selectedIds })
                   }}
-                  className="ts-btn-danger"
+                  className="ts-btn-danger h-9 whitespace-nowrap shrink-0 md:h-8"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5 shrink-0" />
                   <span>{t('batchReject')}</span>
                 </button>
               </>
@@ -515,7 +515,7 @@ export function ApprovalsPanel({
             <button
               type="button"
               onClick={() => setRejectTarget(null)}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {t('cancel')}
             </button>
@@ -523,7 +523,7 @@ export function ApprovalsPanel({
               type="button"
               disabled={Boolean(busyId)}
               onClick={() => void handleConfirmReject()}
-              className="ts-btn-danger"
+              className="ts-btn-danger h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {busyId ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

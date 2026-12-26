@@ -244,9 +244,98 @@ export async function openUserCardSafe(userid: number): Promise<void> {
   }
 }
 
+export interface ResolvedUserProfile {
+  userid: number
+  nickname: string
+  userimg: string
+}
+
+const userProfileCache = new Map<number, ResolvedUserProfile>()
+let pendingUserIds = new Set<number>()
+let pendingBatchResolvers: Array<() => void> = []
+let batchScheduled = false
+
+export function getCachedUserProfile(
+  userid: number,
+): ResolvedUserProfile | undefined {
+  return userProfileCache.get(userid)
+}
+
+export function cacheUserProfile(profile: ResolvedUserProfile): void {
+  if (profile.userid <= 0) return
+  const prev = userProfileCache.get(profile.userid)
+  userProfileCache.set(profile.userid, {
+    userid: profile.userid,
+    nickname: profile.nickname || prev?.nickname || '',
+    userimg: profile.userimg || prev?.userimg || '',
+  })
+}
+
+async function flushUserBatch(): Promise<void> {
+  const ids = Array.from(pendingUserIds)
+  const resolvers = pendingBatchResolvers
+  pendingUserIds = new Set<number>()
+  pendingBatchResolvers = []
+  batchScheduled = false
+
+  if (ids.length > 0) {
+    const tools = await getHostedTools()
+    if (tools) {
+      try {
+        const list = await tools.fetchUsers(ids)
+        for (const u of list) {
+          const uid = Number(u.userid)
+          if (uid > 0) {
+            cacheUserProfile({
+              userid: uid,
+              nickname: (u.nickname || '').trim(),
+              userimg: (u.userimg || '').trim(),
+            })
+          }
+        }
+      } catch {
+        // ignore host lookup errors
+      }
+    }
+  }
+
+  for (const resolve of resolvers) {
+    resolve()
+  }
+}
+
+export async function fetchDooTaskUsersBasic(
+  userids: Array<number>,
+): Promise<Map<number, ResolvedUserProfile>> {
+  const cleanIds = Array.from(
+    new Set(userids.map((id) => Number(id)).filter((id) => id > 0)),
+  )
+  const missing = cleanIds.filter((id) => !userProfileCache.has(id))
+
+  if (missing.length > 0) {
+    await new Promise<void>((resolve) => {
+      for (const id of missing) pendingUserIds.add(id)
+      pendingBatchResolvers.push(resolve)
+      if (!batchScheduled) {
+        batchScheduled = true
+        queueMicrotask(() => {
+          void flushUserBatch()
+        })
+      }
+    })
+  }
+
+  const out = new Map<number, ResolvedUserProfile>()
+  for (const id of cleanIds) {
+    const found = userProfileCache.get(id)
+    if (found) out.set(id, found)
+  }
+  return out
+}
+
 export async function pickDooTaskSingleUser(
   selectedUserId?: number | null,
-): Promise<{ userid: number; nickname: string } | null> {
+): Promise<ResolvedUserProfile | null> {
   const tools = await getHostedTools()
   if (!tools) return null
   try {
@@ -259,10 +348,13 @@ export async function pickDooTaskSingleUser(
     const uid = ids[0]
     const profiles = await tools.fetchUsers([uid]).catch(() => [])
     const profile = profiles.find((u) => Number(u.userid) === uid)
-    return {
+    const resolved: ResolvedUserProfile = {
       userid: uid,
-      nickname: profile?.nickname || `用户#${uid}`,
+      nickname: (profile?.nickname || '').trim() || `用户#${uid}`,
+      userimg: (profile?.userimg || '').trim(),
     }
+    cacheUserProfile(resolved)
+    return resolved
   } catch {
     return null
   }

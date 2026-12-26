@@ -7,11 +7,13 @@ import {
   SlidersHorizontal,
   Trash2,
   UserPlus,
+  X,
 } from 'lucide-react'
 import {
   AppDialog,
   AppSelect,
   UserAvatarBadge,
+  UserAvatarCircle,
   focusFirstError,
 } from '@/components/common'
 import { api } from '@/lib/api'
@@ -19,6 +21,7 @@ import { getLast30DaysRange } from '@/lib/dates'
 import {
   confirmAction,
   downloadDooTaskFile,
+  fetchDooTaskUsersBasic,
   pickDooTaskSingleUser,
   showToast,
 } from '@/lib/dootask'
@@ -85,6 +88,7 @@ export function ReportsPanel({
   const [thresholdInput, setThresholdInput] = useState<string>('80')
   const [ownerUserId, setOwnerUserId] = useState<number | null>(null)
   const [ownerLabel, setOwnerLabel] = useState<string>('')
+  const [ownerAvatar, setOwnerAvatar] = useState<string>('')
   const [savingBudget, setSavingBudget] = useState(false)
 
   const loadReport = useCallback(async () => {
@@ -147,6 +151,7 @@ export function ReportsPanel({
     setThresholdInput('80')
     setOwnerUserId(null)
     setOwnerLabel('')
+    setOwnerAvatar('')
     setBudgetModalOpen(true)
   }
 
@@ -159,8 +164,30 @@ export function ReportsPanel({
     setCostRateInput(String(item.costRate || 0))
     setBillableRateInput(String(item.billableRate || 0))
     setThresholdInput(String(item.alertThresholdPct ?? 80))
-    setOwnerUserId(item.ownerUserId)
-    setOwnerLabel(item.ownerUserId ? `用户#${item.ownerUserId}` : '')
+    const oid = item.ownerUserId
+    setOwnerUserId(oid)
+    if (oid && oid > 0) {
+      const matchedMember =
+        item.members.find((m) => m.userid === oid) ??
+        report?.projects
+          .flatMap((p) => p.members)
+          .find((m) => m.userid === oid)
+      setOwnerLabel(matchedMember?.userName || `用户#${oid}`)
+      setOwnerAvatar(matchedMember?.userAvatar || '')
+      void fetchDooTaskUsersBasic([oid]).then((map) => {
+        const fetched = map.get(oid)
+        if (!fetched) return
+        setOwnerUserId((current) => {
+          if (current !== oid) return current
+          if (fetched.nickname) setOwnerLabel(fetched.nickname)
+          if (fetched.userimg) setOwnerAvatar(fetched.userimg)
+          return current
+        })
+      })
+    } else {
+      setOwnerLabel('')
+      setOwnerAvatar('')
+    }
     setBudgetModalOpen(true)
   }
 
@@ -185,6 +212,7 @@ export function ReportsPanel({
     if (picked) {
       setOwnerUserId(picked.userid)
       setOwnerLabel(picked.nickname)
+      setOwnerAvatar(picked.userimg)
     }
   }
 
@@ -293,7 +321,7 @@ export function ReportsPanel({
                 key={rt.key}
                 type="button"
                 onClick={() => setRange(rt.key)}
-                className={`h-8 rounded-full px-3 text-xs font-medium transition-colors ${
+                className={`h-9 rounded-full px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors md:h-8 ${
                   range === rt.key
                     ? 'bg-primary-soft text-primary-text'
                     : 'bg-fill text-text-2 ts-hover-fill'
@@ -304,14 +332,14 @@ export function ReportsPanel({
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isAdmin && availableProjects.length > 0 ? (
               <button
                 type="button"
                 onClick={openNewBudgetModal}
-                className="ts-btn-primary"
+                className="ts-btn-primary h-9 whitespace-nowrap shrink-0 md:h-8"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('budgetSetBtn')}</span>
               </button>
             ) : null}
@@ -320,12 +348,12 @@ export function ReportsPanel({
               type="button"
               disabled={exporting}
               onClick={() => void handleExport()}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
             >
               {exporting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
               ) : (
-                <Download className="h-3.5 w-3.5" />
+                <Download className="h-3.5 w-3.5 shrink-0" />
               )}
               <span>{t('exportCsv')}</span>
             </button>
@@ -622,7 +650,7 @@ export function ReportsPanel({
             <button
               type="button"
               onClick={() => setBudgetModalOpen(false)}
-              className="ts-btn-secondary"
+              className="ts-btn-secondary h-10 px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {t('cancel')}
             </button>
@@ -630,7 +658,7 @@ export function ReportsPanel({
               type="button"
               disabled={savingBudget}
               onClick={() => void handleSaveBudget()}
-              className="ts-btn-primary min-w-[84px]"
+              className="ts-btn-primary h-10 min-w-[84px] px-4 text-sm whitespace-nowrap shrink-0 md:h-8 md:text-[13px]"
             >
               {savingBudget ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -656,7 +684,7 @@ export function ReportsPanel({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="ts-budget-hours"
                 className="mb-1.5 block text-xs font-medium text-text-2"
@@ -673,7 +701,7 @@ export function ReportsPanel({
                 className="ts-input"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1.5 block text-xs font-medium text-text-2">
                 {t('budgetDaysLabel')}
               </label>
@@ -689,7 +717,7 @@ export function ReportsPanel({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <label className="mb-1.5 block text-xs font-medium text-text-2">
                 {t('budgetCostRateLabel')}
               </label>
@@ -702,7 +730,7 @@ export function ReportsPanel({
                 className="ts-input"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="mb-1.5 block text-xs font-medium text-text-2">
                 {t('budgetBillableRateLabel')}
               </label>
@@ -741,29 +769,44 @@ export function ReportsPanel({
               {t('budgetOwnerLabel')}
             </label>
             <div className="flex items-center gap-2">
-              <div className="ts-input flex flex-1 items-center text-xs text-text-2">
-                {ownerUserId ? ownerLabel || `用户#${ownerUserId}` : '—'}
+              <div className="flex min-h-10 min-w-0 flex-1 items-center rounded-[10px] bg-fill px-2.5 py-1 md:min-h-8 md:rounded-lg">
+                {ownerUserId ? (
+                  <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-block py-0.5 pl-1 pr-1.5 text-xs font-medium text-foreground">
+                    <UserAvatarCircle
+                      userid={ownerUserId}
+                      name={ownerLabel || `用户#${ownerUserId}`}
+                      avatar={ownerAvatar}
+                      size="xs"
+                    />
+                    <span className="truncate">
+                      {ownerLabel || `用户#${ownerUserId}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOwnerUserId(null)
+                        setOwnerLabel('')
+                        setOwnerAvatar('')
+                      }}
+                      aria-label={t('budgetClearOwner')}
+                      title={t('budgetClearOwner')}
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-text-3 transition-colors hover:bg-fill-hover hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ) : (
+                  <span className="text-xs text-text-3">—</span>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => void handlePickOwner()}
-                className="ts-btn-secondary shrink-0"
+                className="ts-btn-secondary h-10 whitespace-nowrap shrink-0 md:h-8"
               >
-                <UserPlus className="h-3.5 w-3.5" />
+                <UserPlus className="h-3.5 w-3.5 shrink-0" />
                 <span>{t('budgetPickOwner')}</span>
               </button>
-              {ownerUserId ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOwnerUserId(null)
-                    setOwnerLabel('')
-                  }}
-                  className="ts-btn-secondary shrink-0"
-                >
-                  {t('budgetClearOwner')}
-                </button>
-              ) : null}
             </div>
           </div>
         </div>

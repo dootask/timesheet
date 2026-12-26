@@ -101,21 +101,21 @@ export function WorkloadPanel({
     <div className="space-y-3">
       <div className="ts-card flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-xl bg-fill p-0.5">
+          <div className="inline-flex h-9 items-center rounded-xl bg-fill p-0.5 md:h-8">
             <button
               type="button"
               onClick={() => onWeekChange(addDaysYmd(weekStart, -7))}
               aria-label={t('prevWeek')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill md:h-7 md:w-7"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => onWeekChange(getWeekStart(todayYmd()))}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-foreground ts-hover-fill"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-foreground ts-hover-fill md:h-7"
             >
-              <Calendar className="h-3.5 w-3.5 text-primary-text" />
+              <Calendar className="h-3.5 w-3.5 shrink-0 text-primary-text" />
               <span>
                 {report ? `${report.weekStart} ~ ${report.weekEnd}` : weekStart}
               </span>
@@ -124,7 +124,7 @@ export function WorkloadPanel({
               type="button"
               onClick={() => onWeekChange(addDaysYmd(weekStart, 7))}
               aria-label={t('nextWeek')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-2 ts-hover-fill md:h-7 md:w-7"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -148,12 +148,12 @@ export function WorkloadPanel({
           type="button"
           disabled={exporting}
           onClick={() => void handleExport()}
-          className="ts-btn-secondary"
+          className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
         >
           {exporting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
           ) : (
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5 shrink-0" />
           )}
           <span>{t('exportCsv')}</span>
         </button>

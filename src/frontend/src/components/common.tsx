@@ -1,14 +1,132 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronDown, X } from 'lucide-react'
 import { Popover, Select } from 'radix-ui'
 import { useBackLayer } from '@/lib/back-intercept'
-import { openUserCardSafe } from '@/lib/dootask'
+import {
+  fetchDooTaskUsersBasic,
+  getCachedUserProfile,
+  openUserCardSafe,
+} from '@/lib/dootask'
 import { overlayCollisionPadding } from '@/lib/host-layout'
 import { useLocale } from '@/lib/i18n'
 import { useAnimatedPresence } from '@/lib/use-animated-presence'
 import type { TimesheetStatus, WorkloadStatus } from '@/lib/types'
 
 const EMPTY_SENTINEL = '__ts_empty__'
+
+const AVATAR_TONES = [
+  'bg-primary-soft text-primary-text',
+  'bg-info-soft text-info-text',
+  'bg-warning-soft text-warning-text',
+  'bg-danger-soft text-danger-text',
+  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+]
+
+function isPlaceholderUserName(name: string, userid: number): boolean {
+  const trimmed = name.trim()
+  return !trimmed || trimmed === `#${userid}` || trimmed === `用户#${userid}`
+}
+
+export function useResolvedUserProfile(
+  userid: number,
+  name?: string,
+  avatar?: string,
+): { name: string; avatar: string } {
+  const cached = userid > 0 ? getCachedUserProfile(userid) : undefined
+  const initialName =
+    (name && !isPlaceholderUserName(name, userid) ? name : cached?.nickname) ||
+    name ||
+    (userid > 0 ? `#${userid}` : '')
+  const initialAvatar = (avatar || cached?.userimg || '').trim()
+
+  const [resolved, setResolved] = useState<{ name: string; avatar: string }>({
+    name: initialName,
+    avatar: initialAvatar,
+  })
+
+  useEffect(() => {
+    const c = userid > 0 ? getCachedUserProfile(userid) : undefined
+    const nextName =
+      (name && !isPlaceholderUserName(name, userid) ? name : c?.nickname) ||
+      name ||
+      (userid > 0 ? `#${userid}` : '')
+    const nextAvatar = (avatar || c?.userimg || '').trim()
+    setResolved({ name: nextName, avatar: nextAvatar })
+
+    const needsLookup =
+      userid > 0 &&
+      (!nextAvatar || isPlaceholderUserName(nextName, userid))
+    if (!needsLookup) return
+
+    let cancelled = false
+    void fetchDooTaskUsersBasic([userid]).then((map) => {
+      if (cancelled) return
+      const fetched = map.get(userid)
+      if (!fetched) return
+      setResolved((prev) => ({
+        name:
+          fetched.nickname && isPlaceholderUserName(prev.name, userid)
+            ? fetched.nickname
+            : prev.name || fetched.nickname,
+        avatar: prev.avatar || fetched.userimg,
+      }))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [userid, name, avatar])
+
+  return resolved
+}
+
+export function UserAvatarCircle({
+  userid,
+  name,
+  avatar,
+  size = 'md',
+}: {
+  userid: number
+  name: string
+  avatar?: string
+  size?: 'xs' | 'sm' | 'md'
+}) {
+  const resolved = useResolvedUserProfile(userid, name, avatar)
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [resolved.avatar])
+
+  const dim =
+    size === 'xs'
+      ? 'h-5 w-5 text-[10px]'
+      : size === 'sm'
+        ? 'h-6 w-6 text-[11px]'
+        : 'h-8 w-8 text-xs'
+  const displayName = resolved.name || `#${userid}`
+  const initial = displayName.replace(/^#/, '').trim().slice(0, 1).toUpperCase() || '?'
+  const tone = AVATAR_TONES[Math.abs(userid || 0) % AVATAR_TONES.length]
+
+  if (resolved.avatar && !imgFailed) {
+    return (
+      <img
+        src={resolved.avatar}
+        alt={displayName}
+        onError={() => setImgFailed(true)}
+        className={`${dim} shrink-0 rounded-full bg-fill object-cover`}
+      />
+    )
+  }
+
+  return (
+    <span
+      className={`${dim} inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${tone}`}
+    >
+      {initial}
+    </span>
+  )
+}
 
 export function UserAvatarBadge({
   userid,
@@ -21,31 +139,24 @@ export function UserAvatarBadge({
   avatar?: string
   size?: 'sm' | 'md'
 }) {
-  const dim = size === 'sm' ? 'h-6 w-6 text-[11px]' : 'h-8 w-8 text-xs'
-  const initial = (name || '?').trim().slice(0, 1).toUpperCase()
+  const resolved = useResolvedUserProfile(userid, name, avatar)
+  const displayName = resolved.name || `#${userid}`
 
   return (
     <button
       type="button"
       onClick={() => void openUserCardSafe(userid)}
       className="inline-flex min-w-0 items-center gap-2 rounded-lg py-0.5 pr-1.5 text-left transition-colors ts-hover-fill"
-      title={name}
+      title={displayName}
     >
-      {avatar ? (
-        <img
-          src={avatar}
-          alt={name}
-          className={`${dim} shrink-0 rounded-full object-cover bg-fill`}
-        />
-      ) : (
-        <span
-          className={`${dim} inline-flex shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-primary-text`}
-        >
-          {initial}
-        </span>
-      )}
+      <UserAvatarCircle
+        userid={userid}
+        name={displayName}
+        avatar={resolved.avatar}
+        size={size}
+      />
       <span className="truncate text-sm font-medium text-foreground">
-        {name || `#${userid}`}
+        {displayName}
       </span>
     </button>
   )
