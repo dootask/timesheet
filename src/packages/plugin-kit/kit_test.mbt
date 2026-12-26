@@ -907,3 +907,106 @@ async test "auth & dootask_ext: AuthStore cache, ServiceTokenManager, department
     assert_eq(ticks, 3)
   })
 }
+
+///|
+test "static_spa: accepts_encoding negotiation and q=0 handling" {
+  assert_true(@plugin_kit.accepts_encoding("gzip, deflate, br", "br"))
+  assert_true(@plugin_kit.accepts_encoding("gzip, deflate, br", "gzip"))
+  assert_true(@plugin_kit.accepts_encoding("BR;q=1.0, GZIP;q=0.8", "br"))
+  assert_false(@plugin_kit.accepts_encoding("gzip, br;q=0", "br"))
+  assert_false(@plugin_kit.accepts_encoding("gzip;q=0.0, br;q=0.000", "gzip"))
+  assert_false(@plugin_kit.accepts_encoding("deflate", "br"))
+  assert_false(@plugin_kit.accepts_encoding("", "gzip"))
+}
+
+///|
+async test "static_spa: serve_static_with_headers serves pre-compressed .br and .gz with Vary" {
+  let tmp = @fs.tmpdir(prefix="kit_static_compress_")
+  defer @fs.rmdir(tmp, recursive=true, allow_missing=true)
+  @fs.mkdir("\{tmp}/assets", permission=0o755, recursive=true, allow_exist=true)
+  @fs.write_file("\{tmp}/index.html", "<!doctype html><html><body>hi</body></html>")
+  @fs.write_file("\{tmp}/assets/app-123.js", "console.log('raw-js-content');")
+  @fs.write_file("\{tmp}/assets/app-123.js.br", "BROTLI_BYTES")
+  @fs.write_file("\{tmp}/assets/app-123.js.gz", "GZIP_BYTES")
+  @fs.write_file("\{tmp}/assets/only-raw.css", "body{color:red}")
+
+  @async.with_task_group(group => {
+    let srv = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+    let port = srv.addr.port()
+
+    group.spawn_bg(no_wait=true, () => {
+      defer srv.close()
+      srv.run_forever((req, body_reader, conn) => {
+        let _ = body_reader.read_all() catch { _ => @utf8.encode("") }
+        let (pathname, _) = @plugin_kit.parse_target(req.path)
+        @plugin_kit.serve_static_with_headers(
+          tmp,
+          "/apps/demo/",
+          pathname,
+          req.meth == @http.Head,
+          req.headers,
+          conn,
+        )
+      })
+    })
+
+    let base = "http://127.0.0.1:\{port}"
+
+    // 1. Prefer brotli when both gzip and br are accepted
+    let h_br : Map[@http.CaseInsensitiveString, String] = Map([])
+    h_br[@http.CaseInsensitiveString("Accept-Encoding")] = "gzip, deflate, br"
+    let (r_br, b_br) = @http.get(base + "/apps/demo/assets/app-123.js", headers=h_br)
+    assert_eq(r_br.code, 200)
+    assert_eq(b_br.text(), "BROTLI_BYTES")
+    assert_eq(
+      r_br.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      Some("br"),
+    )
+    assert_eq(
+      r_br.headers.get(@http.CaseInsensitiveString("Vary")),
+      Some("Accept-Encoding"),
+    )
+    assert_eq(
+      r_br.headers.get(@http.CaseInsensitiveString("Content-Type")),
+      Some("application/javascript; charset=utf-8"),
+    )
+
+    // 2. Fallback to gzip when only gzip is accepted
+    let h_gz : Map[@http.CaseInsensitiveString, String] = Map([])
+    h_gz[@http.CaseInsensitiveString("Accept-Encoding")] = "gzip, deflate"
+    let (r_gz, b_gz) = @http.get(base + "/apps/demo/assets/app-123.js", headers=h_gz)
+    assert_eq(r_gz.code, 200)
+    assert_eq(b_gz.text(), "GZIP_BYTES")
+    assert_eq(
+      r_gz.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      Some("gzip"),
+    )
+    assert_eq(
+      r_gz.headers.get(@http.CaseInsensitiveString("Vary")),
+      Some("Accept-Encoding"),
+    )
+
+    // 3. Fallback to raw when Accept-Encoding omits both or pre-compressed file missing
+    let h_none : Map[@http.CaseInsensitiveString, String] = Map([])
+    h_none[@http.CaseInsensitiveString("Accept-Encoding")] = "identity"
+    let (r_raw, b_raw) = @http.get(base + "/apps/demo/assets/app-123.js", headers=h_none)
+    assert_eq(r_raw.code, 200)
+    assert_eq(b_raw.text(), "console.log('raw-js-content');")
+    assert_eq(
+      r_raw.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      None,
+    )
+
+    let (r_css, b_css) = @http.get(base + "/apps/demo/assets/only-raw.css", headers=h_br)
+    assert_eq(r_css.code, 200)
+    assert_eq(b_css.text(), "body{color:red}")
+    assert_eq(
+      r_css.headers.get(@http.CaseInsensitiveString("Content-Encoding")),
+      None,
+    )
+    assert_eq(
+      r_css.headers.get(@http.CaseInsensitiveString("Vary")),
+      Some("Accept-Encoding"),
+    )
+  })
+}

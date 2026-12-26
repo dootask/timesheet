@@ -14,6 +14,7 @@ RUN pnpm install --frozen-lockfile || pnpm install
 
 COPY frontend/ ./
 RUN pnpm build
+RUN node -e 'const fs=require("fs"),path=require("path"),zlib=require("zlib");const exts=new Set([".js",".mjs",".css",".html",".svg",".wasm",".json"]);function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(exts.has(path.extname(e.name).toLowerCase())){const b=fs.readFileSync(p);if(b.length<1024)continue;const br=zlib.brotliCompressSync(b,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:11}});if(br.length<b.length)fs.writeFileSync(p+".br",br);const gz=zlib.gzipSync(b,{level:9});if(gz.length<b.length)fs.writeFileSync(p+".gz",gz);}}}walk("dist");'
 
 # Stage 2: Build 100% MoonBit 1.0 Native single-binary backend (target arch: amd64 / arm64)
 FROM debian:bookworm-slim AS backend-builder

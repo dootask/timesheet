@@ -165,8 +165,86 @@ async fn is_regular_file(path : String) -> Bool {
 }
 
 ///|
+fn is_compressible_path(path : String) -> Bool {
+  let lower = path.to_lower()
+  lower.has_suffix(".html") ||
+  lower.has_suffix(".htm") ||
+  lower.has_suffix(".js") ||
+  lower.has_suffix(".mjs") ||
+  lower.has_suffix(".cjs") ||
+  lower.has_suffix(".css") ||
+  lower.has_suffix(".svg") ||
+  lower.has_suffix(".json") ||
+  lower.has_suffix(".wasm") ||
+  lower.has_suffix(".txt") ||
+  lower.has_suffix(".xml") ||
+  lower.has_suffix(".csv") ||
+  lower.has_suffix(".map")
+}
+
+///|
+fn is_zero_qvalue(q : String) -> Bool {
+  let trimmed = q.trim().to_owned()
+  if trimmed == "" {
+    return false
+  }
+  let mut has_digit = false
+  for ch in trimmed {
+    if ch == '0' || ch == '.' {
+      if ch == '0' {
+        has_digit = true
+      }
+    } else {
+      return false
+    }
+  }
+  has_digit
+}
+
+///|
+/// Check whether an `Accept-Encoding` header allows `target` (e.g. `"br"` or `"gzip"`),
+/// respecting `;q=0` exclusions.
+pub fn accepts_encoding(accept_encoding : String, target : String) -> Bool {
+  let want = target.trim().to_owned().to_lower()
+  if want == "" || accept_encoding.trim().to_owned() == "" {
+    return false
+  }
+  for part in accept_encoding.split(",") {
+    let raw = part.to_owned().trim().to_owned()
+    if raw == "" {
+      continue
+    }
+    let segs : Array[String] = []
+    for s in raw.split(";") {
+      segs.push(s.to_owned().trim().to_owned())
+    }
+    if segs.length() == 0 {
+      continue
+    }
+    if segs[0].to_lower() != want {
+      continue
+    }
+    let mut disallowed = false
+    for i = 1; i < segs.length(); i = i + 1 {
+      let param = segs[i].to_lower()
+      if param.has_prefix("q=") {
+        let qval = param[2:].to_owned()
+        if is_zero_qvalue(qval) {
+          disallowed = true
+        }
+      }
+    }
+    if !disallowed {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Serve a static asset from `static_dir`, stripping optional `app_prefix` (e.g. `"/apps/my-plugin/"`),
 /// enforcing path traversal protection, immutable caching for `assets/*` (with strict 404 on miss),
+/// automatic pre-compressed `.br` / `.gz` negotiation when `accept_encoding` is supplied,
 /// and SPA `index.html` fallback (`Cache-Control: no-cache`) for all other non-API routes.
 pub async fn serve_static(
   static_dir : String,
@@ -174,6 +252,7 @@ pub async fn serve_static(
   pathname : String,
   is_head : Bool,
   conn : @http.ServerConnection,
+  accept_encoding~ : String = "",
 ) -> Unit {
   if !is_safe_relative_path(pathname) {
     send_text(conn, 400, "Invalid path", is_head~)
@@ -206,14 +285,27 @@ pub async fn serve_static(
   match target_path {
     None => send_text(conn, 404, "Not Found", is_head~)
     Some(file_path) => {
-      let data = @fs.read_file(file_path) catch {
+      let extra_headers : Map[@http.CaseInsensitiveString, String] = Map([])
+      let mut read_path = file_path
+      if is_compressible_path(file_path) {
+        extra_headers[@http.CaseInsensitiveString("Vary")] = "Accept-Encoding"
+        if accepts_encoding(accept_encoding, "br") &&
+          is_regular_file(file_path + ".br") {
+          read_path = file_path + ".br"
+          extra_headers[@http.CaseInsensitiveString("Content-Encoding")] = "br"
+        } else if accepts_encoding(accept_encoding, "gzip") &&
+          is_regular_file(file_path + ".gz") {
+          read_path = file_path + ".gz"
+          extra_headers[@http.CaseInsensitiveString("Content-Encoding")] = "gzip"
+        }
+      }
+      let data = @fs.read_file(read_path) catch {
         _ => {
           send_text(conn, 500, "Internal Server Error", is_head~)
           return
         }
       }
       let bytes = data.binary()
-      let extra_headers : Map[@http.CaseInsensitiveString, String] = Map([])
       if normalized.has_prefix("assets/") {
         extra_headers[@http.CaseInsensitiveString("Cache-Control")] = "public, max-age=31536000, immutable"
       } else {
@@ -229,4 +321,27 @@ pub async fn serve_static(
       )
     }
   }
+}
+
+///|
+/// Convenience wrapper over `serve_static` that extracts `Accept-Encoding` from HTTP request headers.
+pub async fn serve_static_with_headers(
+  static_dir : String,
+  app_prefix : String,
+  pathname : String,
+  is_head : Bool,
+  req_headers : Map[@http.CaseInsensitiveString, String],
+  conn : @http.ServerConnection,
+) -> Unit {
+  let accept_encoding = req_headers
+    .get(@http.CaseInsensitiveString("Accept-Encoding"))
+    .unwrap_or("")
+  serve_static(
+    static_dir,
+    app_prefix,
+    pathname,
+    is_head,
+    conn,
+    accept_encoding~,
+  )
 }

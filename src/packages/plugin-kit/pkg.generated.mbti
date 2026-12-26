@@ -20,6 +20,8 @@ pub const DEFAULT_SHORT_LINK_TTL_MS : Int64 = 60_000
 
 pub const MAX_SHORT_LINK_MEMORY_BYTES : Int32 = 15728640
 
+pub fn accepts_encoding(String, String) -> Bool
+
 pub fn api_fail_code(ApiFail) -> String
 
 pub fn api_fail_message(ApiFail) -> String
@@ -128,7 +130,9 @@ pub async fn send_json(@http.ServerConnection, Int32, @json.Json, extra_headers?
 
 pub async fn send_text(@http.ServerConnection, Int32, String, content_type? : String, extra_headers? : Map[@http.CaseInsensitiveString, String], is_head? : Bool) -> Unit
 
-pub async fn serve_static(String, String, String, Bool, @http.ServerConnection) -> Unit
+pub async fn serve_static(String, String, String, Bool, @http.ServerConnection, accept_encoding? : String) -> Unit
+
+pub async fn serve_static_with_headers(String, String, String, Bool, Map[@http.CaseInsensitiveString, String], @http.ServerConnection) -> Unit
 
 pub fn sha1(Bytes) -> Bytes
 

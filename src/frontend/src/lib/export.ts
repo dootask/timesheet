@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx'
 import type { ExportDataResponse } from '@/lib/types'
 
 const TS_STATUS_LABEL: Record<string, string> = {
@@ -45,7 +44,14 @@ function computeColWidths(
  * 1. 「工时明细」：日期、成员、部门、项目、任务、工时(h)、可计费、费率/成本、备注、周报状态
  * 2. 「项目汇总」：维度、名称、总工时(h)、折合人天(8h/天)、可计费工时(h)、估算成本(元)、估算产值(元)、预算工时(h)、预算执行率(%)、状态
  */
-export function buildTimesheetXlsxBase64(data: ExportDataResponse): string {
+export async function buildTimesheetXlsxBase64(
+  data: ExportDataResponse,
+): Promise<string> {
+  const xlsxMod = await import('xlsx')
+  const XLSX =
+    'utils' in xlsxMod && xlsxMod.utils
+      ? xlsxMod
+      : ((xlsxMod as unknown as { default: typeof xlsxMod }).default ?? xlsxMod)
   // Sheet 1: 工时明细
   const detailHeaders: Array<string | number | boolean> = [
     '日期',

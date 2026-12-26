@@ -25,7 +25,6 @@ import {
   pickDooTaskSingleUser,
   showToast,
 } from '@/lib/dootask'
-import { buildTimesheetXlsxBase64 } from '@/lib/export'
 import { useLocale } from '@/lib/i18n'
 import { swrCache } from '@/lib/swr-cache'
 import type {
@@ -279,13 +278,16 @@ export function ReportsPanel({
   async function handleExport() {
     setExporting(true)
     try {
-      const exportData = await api.getExportData({
-        type: 'projects',
-        range,
-        start: range === 'custom' ? customStart : undefined,
-        end: range === 'custom' ? customEnd : undefined,
-      })
-      const contentBase64 = buildTimesheetXlsxBase64(exportData)
+      const [{ buildTimesheetXlsxBase64 }, exportData] = await Promise.all([
+        import('@/lib/export'),
+        api.getExportData({
+          type: 'projects',
+          range,
+          start: range === 'custom' ? customStart : undefined,
+          end: range === 'custom' ? customEnd : undefined,
+        }),
+      ])
+      const contentBase64 = await buildTimesheetXlsxBase64(exportData)
       const filename = `timesheet-report-${exportData.fromDate}_${exportData.toDate}.xlsx`
       const signed = await api.createExportShortLink({
         filename,

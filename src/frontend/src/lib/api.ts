@@ -1,4 +1,4 @@
-import { getAppTokenSafe } from '@/lib/dootask'
+import { getAppTokenSafe, invalidateAppTokenCache } from '@/lib/dootask'
 import type {
   ApprovalItem,
   AuthUser,
@@ -53,6 +53,9 @@ async function request<T>(
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok) {
+    if (res.status === 401) {
+      invalidateAppTokenCache()
+    }
     throw new ApiError(
       typeof data.error === 'string' ? data.error : `请求失败 (${res.status})`,
       res.status,

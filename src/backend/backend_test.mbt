@@ -126,6 +126,11 @@ async fn with_test_server(
     "<!doctype html><html><body>Timesheet SPA</body></html>",
   )
   @fs.write_file("\{static_dir}/assets/app.js", "console.log('timesheet');")
+  @fs.write_file("\{static_dir}/assets/app.js.br", "fake-br-payload")
+  @fs.write_file(
+    "\{static_dir}/assets/app.js.gz",
+    b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x4b\xce\xcf\x2b\xce\xcf\x49\xd5\xcb\xc9\x4f\xd7\x50\x2f\xc9\xcc\x4d\x2d\xce\x48\x4d\x2d\x51\xd7\xb4\x06\x00\xc1\x89\x41\x2f\x19\x00\x00\x00",
+  )
   let actual_db = match db_path {
     Some(p) => p
     None => "\{tmp}/timesheet.db"
@@ -139,7 +144,7 @@ async fn with_test_server(
     admin_user_ids: [1],
     weekly_capacity: 40.0,
     skip_seed,
-    version: "0.4.0",
+    version: @timesheet_server.APP_VERSION,
     timezone: "Asia/Shanghai",
     dev_bypass_auth: false,
   }
@@ -281,7 +286,7 @@ async test "security redlines: 401 without token, public health, missing asset 4
     assert_eq(h_res.code, 200)
     let h_obj = parse_obj(h_body.text())
     assert_eq(@timesheet_server.json_str(h_obj, "status", ""), "ok")
-    assert_eq(@timesheet_server.json_str(h_obj, "version", ""), "0.4.0")
+    assert_eq(@timesheet_server.json_str(h_obj, "version", ""), "0.4.1")
 
     // Prefixed health also works
     let (hp_res, _) = @http.get("\{base}/apps/timesheet/api/health")
@@ -315,9 +320,34 @@ async test "security redlines: 401 without token, public health, missing asset 4
     let (miss_res, _) = @http.get("\{base}/assets/nonexistent-chunk.js")
     assert_eq(miss_res.code, 404)
 
-    // Existing asset -> 200
-    let (ok_asset, _) = @http.get("\{base}/assets/app.js")
+    // Existing asset -> 200 (identity)
+    let (ok_asset, ok_body) = @http.get(
+      "\{base}/assets/app.js",
+      headers={ "Accept-Encoding": "identity" },
+    )
     assert_eq(ok_asset.code, 200)
+    assert_eq(ok_asset.headers.get("content-encoding"), None)
+    assert_eq(ok_body.text(), "console.log('timesheet');")
+
+    // Precompressed Brotli asset negotiation
+    let (br_res, br_body) = @http.get(
+      "\{base}/assets/app.js",
+      headers={ "Accept-Encoding": "gzip, deflate, br" },
+    )
+    assert_eq(br_res.code, 200)
+    assert_eq(br_res.headers.get("content-encoding"), Some("br"))
+    assert_eq(br_res.headers.get("vary"), Some("Accept-Encoding"))
+    assert_eq(br_body.text(), "fake-br-payload")
+
+    // Precompressed Gzip fallback negotiation
+    let (gz_res, gz_body) = @http.get(
+      "\{base}/assets/app.js",
+      headers={ "Accept-Encoding": "gzip, deflate" },
+    )
+    assert_eq(gz_res.code, 200)
+    assert_eq(gz_res.headers.get("content-encoding"), Some("gzip"))
+    assert_eq(gz_res.headers.get("vary"), Some("Accept-Encoding"))
+    assert_eq(gz_body.binary().length(), 45)
 
     // SPA root -> 200 index.html
     let (spa_res, spa_body) = @http.get("\{base}/")

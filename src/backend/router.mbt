@@ -283,19 +283,21 @@ pub async fn AppState::handle_request(
     drain_body(body_reader)
     match req.meth {
       @http.Get =>
-        @plugin_kit.serve_static(
+        @plugin_kit.serve_static_with_headers(
           self.config.static_dir,
           "/apps/timesheet",
           raw_pathname,
           false,
+          req.headers,
           conn,
         )
       @http.Head =>
-        @plugin_kit.serve_static(
+        @plugin_kit.serve_static_with_headers(
           self.config.static_dir,
           "/apps/timesheet",
           raw_pathname,
           true,
+          req.headers,
           conn,
         )
       _ => send_err_code(conn, 405, "METHOD_NOT_ALLOWED", "Method not allowed")

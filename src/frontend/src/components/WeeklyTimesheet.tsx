@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Calendar,
@@ -16,7 +16,6 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { ImportTasksDialog } from '@/components/ImportTasksDialog'
 import {
   AppDialog,
   AppSelect,
@@ -27,7 +26,6 @@ import {
 import { api } from '@/lib/api'
 import { addDaysYmd, getWeekStart, todayYmd } from '@/lib/dates'
 import { confirmAction, downloadDooTaskFile, showToast } from '@/lib/dootask'
-import { buildTimesheetXlsxBase64 } from '@/lib/export'
 import { useLocale } from '@/lib/i18n'
 import type {
   DooTaskProjectLite,
@@ -35,6 +33,12 @@ import type {
   TimesheetRow,
   WeeklyTimesheetResponse,
 } from '@/lib/types'
+
+const ImportTasksDialog = lazy(() =>
+  import('@/components/ImportTasksDialog').then((m) => ({
+    default: m.ImportTasksDialog,
+  })),
+)
 
 const MANUAL_PROJECT = '__manual_project__'
 const MANUAL_TASK = '__manual_task__'
@@ -67,6 +71,12 @@ export function WeeklyTimesheet({
   // 新增行弹窗状态
   const [addRowOpen, setAddRowOpen] = useState(false)
   const [importTasksOpen, setImportTasksOpen] = useState(false)
+  const [importTasksMounted, setImportTasksMounted] = useState(false)
+
+  function openImportTasksDialog() {
+    setImportTasksMounted(true)
+    setImportTasksOpen(true)
+  }
   const [newProjectKey, setNewProjectKey] = useState<string>(
     projects.length > 0 ? String(projects[0].id) : MANUAL_PROJECT,
   )
@@ -377,11 +387,14 @@ export function WeeklyTimesheet({
     if (!data) return
     setExporting(true)
     try {
-      const exportData = await api.getExportData({
-        type: 'timesheet',
-        week: data.weekStart,
-      })
-      const contentBase64 = buildTimesheetXlsxBase64(exportData)
+      const [{ buildTimesheetXlsxBase64 }, exportData] = await Promise.all([
+        import('@/lib/export'),
+        api.getExportData({
+          type: 'timesheet',
+          week: data.weekStart,
+        }),
+      ])
+      const contentBase64 = await buildTimesheetXlsxBase64(exportData)
       const filename = `timesheet-report-${exportData.fromDate}_${exportData.toDate}.xlsx`
       const signed = await api.createExportShortLink({
         filename,
@@ -450,7 +463,7 @@ export function WeeklyTimesheet({
               type="button"
               disabled={actionBusy || data.locked}
               title={data.locked ? t('lockedHint') : t('importTasksBtn')}
-              onClick={() => setImportTasksOpen(true)}
+              onClick={() => openImportTasksDialog()}
               className="ts-btn-secondary h-9 whitespace-nowrap shrink-0 md:h-8"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary-text" />
@@ -613,7 +626,7 @@ export function WeeklyTimesheet({
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => setImportTasksOpen(true)}
+                onClick={() => openImportTasksDialog()}
                 className="ts-btn-primary"
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -921,12 +934,16 @@ export function WeeklyTimesheet({
         </div>
       ) : null}
 
-      <ImportTasksDialog
-        open={importTasksOpen}
-        onOpenChange={setImportTasksOpen}
-        weekStart={data?.weekStart ?? weekStart}
-        onImported={onRefresh}
-      />
+      {importTasksMounted ? (
+        <Suspense fallback={null}>
+          <ImportTasksDialog
+            open={importTasksOpen}
+            onOpenChange={setImportTasksOpen}
+            weekStart={data?.weekStart ?? weekStart}
+            onImported={onRefresh}
+          />
+        </Suspense>
+      ) : null}
 
       <AppDialog
         open={addRowOpen}

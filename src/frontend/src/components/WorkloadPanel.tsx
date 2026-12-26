@@ -14,7 +14,6 @@ import {
 import { api } from '@/lib/api'
 import { addDaysYmd, getWeekStart, todayYmd } from '@/lib/dates'
 import { downloadDooTaskFile, showToast } from '@/lib/dootask'
-import { buildTimesheetXlsxBase64 } from '@/lib/export'
 import { useLocale } from '@/lib/i18n'
 import { swrCache } from '@/lib/swr-cache'
 import type { WorkloadReportResponse, WorkloadStatus } from '@/lib/types'
@@ -79,11 +78,14 @@ export function WorkloadPanel({
   async function handleExport() {
     setExporting(true)
     try {
-      const exportData = await api.getExportData({
-        type: 'workload',
-        week: weekStart,
-      })
-      const contentBase64 = buildTimesheetXlsxBase64(exportData)
+      const [{ buildTimesheetXlsxBase64 }, exportData] = await Promise.all([
+        import('@/lib/export'),
+        api.getExportData({
+          type: 'workload',
+          week: weekStart,
+        }),
+      ])
+      const contentBase64 = await buildTimesheetXlsxBase64(exportData)
       const filename = `timesheet-workload-${exportData.fromDate}_${exportData.toDate}.xlsx`
       const signed = await api.createExportShortLink({
         filename,

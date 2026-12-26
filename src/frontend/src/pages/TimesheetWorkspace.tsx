@@ -1,15 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { BarChart3, Bell, CheckSquare, Clock, Users } from 'lucide-react'
-import { ApprovalsPanel } from '@/components/ApprovalsPanel'
-import { ReminderSettingsPanel } from '@/components/ReminderSettingsPanel'
-import { ReportsPanel } from '@/components/ReportsPanel'
 import { TimerBar } from '@/components/TimerBar'
 import { WeeklyTimesheet } from '@/components/WeeklyTimesheet'
-import { WorkloadPanel } from '@/components/WorkloadPanel'
 import { api } from '@/lib/api'
 import type { MeResponse } from '@/lib/api'
 import { getWeekStart, isValidYmd, todayYmd } from '@/lib/dates'
-import { showToast, useDooTask } from '@/lib/dootask'
+import { getAppTokenSafe, showToast } from '@/lib/dootask'
 import { useLocale } from '@/lib/i18n'
 import { swrCache } from '@/lib/swr-cache'
 import type {
@@ -18,59 +14,112 @@ import type {
   WeeklyTimesheetResponse,
 } from '@/lib/types'
 
+const ApprovalsPanel = lazy(() =>
+  import('@/components/ApprovalsPanel').then((m) => ({
+    default: m.ApprovalsPanel,
+  })),
+)
+const WorkloadPanel = lazy(() =>
+  import('@/components/WorkloadPanel').then((m) => ({
+    default: m.WorkloadPanel,
+  })),
+)
+const ReportsPanel = lazy(() =>
+  import('@/components/ReportsPanel').then((m) => ({
+    default: m.ReportsPanel,
+  })),
+)
+const ReminderSettingsPanel = lazy(() =>
+  import('@/components/ReminderSettingsPanel').then((m) => ({
+    default: m.ReminderSettingsPanel,
+  })),
+)
+
 type TabKey = 'timesheet' | 'approvals' | 'workload' | 'reports' | 'settings'
 
-export function TimesheetWorkspace() {
-  const { t } = useLocale()
-  const { status: hostStatus } = useDooTask()
-
-  const [me, setMe] = useState<MeResponse | null>(null)
-  const [activeTab, setActiveTab] = useState<TabKey>('timesheet')
-  const [weekStart, setWeekStart] = useState<string>(() =>
-    getWeekStart(todayYmd()),
-  )
-  const [pendingCount, setPendingCount] = useState<number>(0)
-
-  const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
-  const [timer, setTimer] = useState<RunningTimer | null>(null)
-  const [sheetData, setSheetData] = useState<WeeklyTimesheetResponse | null>(
-    () => swrCache.timesheets.get(getWeekStart(todayYmd())) ?? null,
-  )
-  const [sheetLoading, setSheetLoading] = useState(
-    () => !swrCache.timesheets.has(getWeekStart(todayYmd())),
-  )
-
-  // 启动时消费一次 URL 深链参数（?tab=...&week=...），随后 replaceState 清理
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const tabParam = url.searchParams.get('tab')
-    const weekParam = url.searchParams.get('week')
-    let changed = false
+function readInitialDeepLink(): {
+  tab: TabKey
+  weekStart: string
+  hasParams: boolean
+} {
+  const defaultWeek = getWeekStart(todayYmd())
+  if (typeof window === 'undefined') {
+    return { tab: 'timesheet', weekStart: defaultWeek, hasParams: false }
+  }
+  try {
+    const qs = new URLSearchParams(window.location.search)
+    const tabParam = qs.get('tab')
+    const weekParam = qs.get('week')
+    let tab: TabKey = 'timesheet'
+    let weekStart = defaultWeek
+    let hasParams = false
 
     if (tabParam === 'projects') {
-      setActiveTab('reports')
-      url.searchParams.delete('tab')
-      changed = true
+      tab = 'reports'
+      hasParams = true
     } else if (
       tabParam &&
       ['timesheet', 'approvals', 'workload', 'reports', 'settings'].includes(
         tabParam,
       )
     ) {
-      setActiveTab(tabParam as TabKey)
-      url.searchParams.delete('tab')
-      changed = true
+      tab = tabParam as TabKey
+      hasParams = true
     }
     if (weekParam && isValidYmd(weekParam)) {
-      setWeekStart(getWeekStart(weekParam))
-      url.searchParams.delete('week')
-      changed = true
+      weekStart = getWeekStart(weekParam)
+      hasParams = true
     }
-    if (changed) {
-      window.history.replaceState({}, '', url.pathname + url.search + url.hash)
-    }
-  }, [])
+    return { tab, weekStart, hasParams }
+  } catch {
+    return { tab: 'timesheet', weekStart: defaultWeek, hasParams: false }
+  }
+}
+
+function TabLazyFallback() {
+  return (
+    <div className="ts-card space-y-3">
+      <div className="h-8 w-44 animate-pulse rounded-lg bg-fill" />
+      <div className="h-12 w-full animate-pulse rounded-xl bg-fill" />
+      <div className="h-12 w-full animate-pulse rounded-xl bg-fill" />
+    </div>
+  )
+}
+
+export function TimesheetWorkspace() {
+  const { t } = useLocale()
+  const initialDeepLinkRef = useRef<ReturnType<
+    typeof readInitialDeepLink
+  > | null>(null)
+  if (!initialDeepLinkRef.current) {
+    initialDeepLinkRef.current = readInitialDeepLink()
+  }
+  const initialDeepLink = initialDeepLinkRef.current
+
+  const [me, setMe] = useState<MeResponse | null>(null)
+  const [activeTab, setActiveTab] = useState<TabKey>(initialDeepLink.tab)
+  const [weekStart, setWeekStart] = useState<string>(initialDeepLink.weekStart)
+  const [pendingCount, setPendingCount] = useState<number>(0)
+
+  const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
+  const [timer, setTimer] = useState<RunningTimer | null>(null)
+  const [sheetData, setSheetData] = useState<WeeklyTimesheetResponse | null>(
+    () => swrCache.timesheets.get(initialDeepLink.weekStart) ?? null,
+  )
+  const [sheetLoading, setSheetLoading] = useState(
+    () => !swrCache.timesheets.has(initialDeepLink.weekStart),
+  )
+
+  const bootedRef = useRef(false)
+
+  // 启动时消费一次 URL 深链参数（?tab=...&week=...），随后 replaceState 清理
+  useEffect(() => {
+    if (typeof window === 'undefined' || !initialDeepLink.hasParams) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('tab')
+    url.searchParams.delete('week')
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+  }, [initialDeepLink.hasParams])
 
   const loadSheet = useCallback(async (targetWeek: string) => {
     const cached = swrCache.timesheets.get(targetWeek)
@@ -91,37 +140,87 @@ export function TimesheetWorkspace() {
     }
   }, [])
 
+  // 首屏去瀑布流：拿到 AppToken 后，并行发起 /api/me、本周工时、项目列表、计时器请求
   useEffect(() => {
-    if (hostStatus === 'loading') return
     let cancelled = false
+    const bootWeek = initialDeepLink.weekStart
 
-    Promise.all([
-      api.getMe(),
-      api.listProjects().catch(() => ({ items: [] })),
-      api.getTimer().catch(() => ({ timer: null })),
-    ])
-      .then(([meRes, projRes, timerRes]) => {
-        if (cancelled) return
-        setMe(meRes)
-        setPendingCount(meRes.pendingApprovalsCount)
-        setProjects(projRes.items)
-        setTimer(timerRes.timer)
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          void showToast('error', err instanceof Error ? err.message : '初始化失败')
-        }
-      })
+    async function bootstrap() {
+      await getAppTokenSafe()
+      if (cancelled) return
 
+      const hasCachedSheet = swrCache.timesheets.has(bootWeek)
+      if (!hasCachedSheet) {
+        setSheetLoading(true)
+      }
+
+      await Promise.all([
+        api
+          .getMe()
+          .then((meRes) => {
+            if (cancelled) return
+            setMe(meRes)
+            setPendingCount(meRes.pendingApprovalsCount)
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              void showToast(
+                'error',
+                err instanceof Error ? err.message : '初始化失败',
+              )
+            }
+          }),
+        api
+          .getTimesheet(bootWeek)
+          .then((sheetRes) => {
+            if (cancelled) return
+            swrCache.timesheets.set(bootWeek, sheetRes)
+            setSheetData(sheetRes)
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              void showToast(
+                'error',
+                err instanceof Error ? err.message : '加载工时失败',
+              )
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setSheetLoading(false)
+          }),
+        api
+          .listProjects()
+          .then((projRes) => {
+            if (!cancelled) setProjects(projRes.items)
+          })
+          .catch(() => {
+            if (!cancelled) setProjects([])
+          }),
+        api
+          .getTimer()
+          .then((timerRes) => {
+            if (!cancelled) setTimer(timerRes.timer)
+          })
+          .catch(() => {
+            if (!cancelled) setTimer(null)
+          }),
+      ])
+    }
+
+    void bootstrap()
     return () => {
       cancelled = true
     }
-  }, [hostStatus])
+  }, [initialDeepLink.weekStart])
 
+  // 后续切换周次时拉取对应周工时（跳过已在 bootstrap 中并行发起的首周）
   useEffect(() => {
-    if (hostStatus === 'loading') return
+    if (!bootedRef.current) {
+      bootedRef.current = true
+      return
+    }
     void loadSheet(weekStart)
-  }, [hostStatus, weekStart, loadSheet])
+  }, [weekStart, loadSheet])
 
   const isAdmin = Boolean(me?.user.isAdmin)
   const isApprover = Boolean(me?.isApprover || isAdmin)
@@ -260,22 +359,30 @@ export function TimesheetWorkspace() {
           ) : null}
 
           {activeTab === 'approvals' && isApprover ? (
-            <ApprovalsPanel
-              isAdmin={isAdmin}
-              onPendingCountChange={setPendingCount}
-            />
+            <Suspense fallback={<TabLazyFallback />}>
+              <ApprovalsPanel
+                isAdmin={isAdmin}
+                onPendingCountChange={setPendingCount}
+              />
+            </Suspense>
           ) : null}
 
           {activeTab === 'workload' ? (
-            <WorkloadPanel weekStart={weekStart} onWeekChange={setWeekStart} />
+            <Suspense fallback={<TabLazyFallback />}>
+              <WorkloadPanel weekStart={weekStart} onWeekChange={setWeekStart} />
+            </Suspense>
           ) : null}
 
           {activeTab === 'reports' ? (
-            <ReportsPanel isAdmin={isAdmin} projects={projects} />
+            <Suspense fallback={<TabLazyFallback />}>
+              <ReportsPanel isAdmin={isAdmin} projects={projects} />
+            </Suspense>
           ) : null}
 
           {activeTab === 'settings' && isAdmin ? (
-            <ReminderSettingsPanel />
+            <Suspense fallback={<TabLazyFallback />}>
+              <ReminderSettingsPanel />
+            </Suspense>
           ) : null}
         </div>
       </main>

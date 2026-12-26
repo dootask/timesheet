@@ -3,7 +3,7 @@
 /// for DooTask Timesheet & Workload (MoonBit 1.0 Native backend).
 
 ///|
-pub const APP_VERSION : String = "0.4.0"
+pub const APP_VERSION : String = "0.4.1"
 
 ///|
 pub const DEFAULT_TIMEZONE : String = "Asia/Shanghai"
