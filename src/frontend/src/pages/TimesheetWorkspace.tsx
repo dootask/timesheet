@@ -207,38 +207,40 @@ export function TimesheetWorkspace() {
       </header>
 
       {/* 窄屏横向可滑分段导航：透明区完整不裁切 */}
-      <div className="shrink-0 overflow-x-auto border-0 bg-transparent px-4 pb-2 md:hidden">
-        <div className="inline-flex min-w-full items-center gap-0.5 rounded-xl bg-fill p-0.5">
-          {visibleTabs.map((tb) => {
-            const Icon = tb.icon
-            const active = activeTab === tb.key
-            return (
-              <button
-                key={tb.key}
-                type="button"
-                onClick={() => setActiveTab(tb.key)}
-                className={`inline-flex h-[28px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium transition-all duration-150 ${
-                  active
-                    ? 'bg-segment font-semibold text-foreground shadow-[var(--segment-shadow)]'
-                    : 'text-text-2'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{tb.label}</span>
-                {tb.badge && tb.badge > 0 ? (
-                  <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-semibold leading-none tabular-nums text-white">
-                    {tb.badge}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
+      <div className="shrink-0 bg-transparent px-4 pt-0 pb-3 md:hidden">
+        <div className="ts-no-scrollbar flex overflow-x-auto rounded-xl bg-fill">
+          <div className="flex min-w-full shrink-0 items-center gap-0.5 p-0.5">
+            {visibleTabs.map((tb) => {
+              const Icon = tb.icon
+              const active = activeTab === tb.key
+              return (
+                <button
+                  key={tb.key}
+                  type="button"
+                  onClick={() => setActiveTab(tb.key)}
+                  className={`inline-flex h-[28px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 text-[13px] font-medium transition-all duration-150 ${
+                    active
+                      ? 'bg-segment font-semibold text-foreground shadow-[var(--segment-shadow)]'
+                      : 'text-text-2'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tb.label}</span>
+                  {tb.badge && tb.badge > 0 ? (
+                    <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-semibold leading-none tabular-nums text-white">
+                      {tb.badge}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
 
-      {/* 主滚动区域：header.bottom -> firstContentBlock.top = 16px (md:pt-4)，底部避让 --safe-bottom */}
-      <main className="ts-safe-bottom flex-1 overflow-y-auto px-4 pt-3 md:px-6 md:pt-4">
-        <div className="mx-auto max-w-6xl space-y-3">
+      {/* 主滚动区域：移动端 pt-0 px-4（承接页签栏 12px 下边距），桌面端 md:pt-4 md:px-6（header.bottom -> 首元素 16px，左边缘 24px 对齐），底部避让 --safe-bottom */}
+      <main className="ts-safe-bottom flex-1 overflow-y-auto px-4 pt-0 md:px-6 md:pt-4">
+        <div className="space-y-3">
           <TimerBar
             projects={projects}
             timer={timer}

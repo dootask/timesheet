@@ -10,19 +10,13 @@
   color-scheme: light;
   --radius: 0.625rem;
 
-  /* 胶囊与安全区变量：由 lib/host-layout.ts 实时写入，严禁使用 CSS env() */
+  /* 胶囊与安全区变量：由 lib/host-layout.ts 实时写入，严禁使用 CSS env()；
+     --capsule-* / --drawer-capsule-* 未注入时回退到各组件 var(..., fallback) */
   --safe-top: 0px;
   --safe-bottom: 0px;
   --safe-area-top: 0px;
   --safe-area-bottom: 0px;
   --overlay-top: 0px;
-  --capsule-top: 12px;
-  --capsule-right: 16px;
-  --capsule-width: 0px;
-  --capsule-height: 32px;
-  --capsule-inset: 16px;
-  --drawer-capsule-top: 16px;
-  --drawer-capsule-inset: 20px;
 
   /* 画布与分层表面（对齐 DooTask tokens.css） */
   --canvas: #f2f3f5;
@@ -247,10 +241,10 @@
     align-items: center;
     gap: 10px;
     padding-top: var(--capsule-top, 12px);
-    padding-bottom: 10px;
+    padding-bottom: 12px;
     padding-left: 16px;
     padding-right: var(--capsule-inset, 16px);
-    min-height: calc(var(--capsule-top, 12px) + var(--capsule-height, 32px) + 10px);
+    min-height: calc(var(--capsule-top, 12px) + var(--capsule-height, 30px) + 12px);
     background: transparent;
     border-bottom: none;
     flex-shrink: 0;
@@ -258,10 +252,20 @@
 
   @media (min-width: 768px) {
     .ts-app-header {
+      padding-top: var(--capsule-top, 12px);
+      padding-bottom: 12px;
       padding-left: 24px;
-      padding-bottom: 10px;
-      min-height: calc(var(--capsule-top, 12px) + var(--capsule-height, 32px) + 10px);
+      padding-right: var(--capsule-inset, 24px);
+      min-height: calc(var(--capsule-top, 12px) + var(--capsule-height, 30px) + 12px);
     }
+  }
+
+  .ts-no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .ts-no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
   .ts-drawer-header {
@@ -269,10 +273,10 @@
     align-items: center;
     gap: 8px;
     padding-top: var(--capsule-top, 12px);
-    padding-bottom: 10px;
+    padding-bottom: 12px;
     padding-left: 12px;
     padding-right: var(--capsule-inset, 16px);
-    min-height: calc(var(--capsule-top, 12px) + var(--capsule-height, 32px) + 10px);
+    min-height: calc(var(--capsule-top, 12px) + var(--capsule-height, 30px) + 12px);
     flex-shrink: 0;
   }
 
@@ -282,7 +286,7 @@
       padding-bottom: 12px;
       padding-left: 16px;
       padding-right: var(--drawer-capsule-inset, 20px);
-      min-height: calc(var(--drawer-capsule-top, 16px) + var(--capsule-height, 32px) + 12px);
+      min-height: calc(var(--drawer-capsule-top, 16px) + var(--capsule-height, 30px) + 12px);
     }
   }
 
